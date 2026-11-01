@@ -22,9 +22,9 @@ export const HR_GROUPS = [
       },
       {
         q: 'What will the face-to-face round most likely test?',
-        a: `My guess (no one has posted about this exact round): the earlier rounds already checked MERN basics and communication, so this one will check whether I can do the **SME job itself**.
+        a: `My guess (no one has posted about this exact round): the earlier rounds already checked MERN basics and communication, so this one will check whether I can do the **SME job itself**. The title is **Full Stack Development SME**, and HackerRank's big focus right now is **Chakra**, whose rubrics are built with SMEs.
 
-Expect: a deep dive into my real projects; **designing a realistic full-stack task** with tests; **judging code quality**, including AI-written code; how I stay **consistent and careful** across many tasks; how I take feedback; and why I want this work. A live discussion of one of my answers from the Chakra round is also possible.`,
+So expect: a deep dive into my real projects; **designing full-stack interview content** (questions, follow-ups, a rubric) and possibly **coding tasks with tests**; **judging answers and code**, including AI-written code; how I'd check an AI interviewer scores fairly; how I stay **consistent** across many items; how I take feedback; and my views on AI in development. They may also discuss my own Chakra interview.`,
       },
       {
         q: 'What should I confirm with HR before or after this round?',
@@ -154,9 +154,11 @@ So expect questions about following a spec precisely, edge cases, and how you'd 
       },
       {
         q: 'What would a full-stack SME probably do day to day?',
-        a: `My inference from the sources: **write original, realistic tasks** (e.g. "add pagination to this Express API", "fix the race condition in this booking service", "refactor this React component"), with a starter repo, clear requirements and **hidden tests**; **solve or review other SMEs' tasks**; **grade or compare AI model solutions** against a rubric; and **write short rationales** explaining why one solution is better.
+        a: `My inference from the sources, covering both businesses:
+- **For Chakra and assessments:** write full-stack **interview questions, applied scenarios, follow-up paths and rubrics**; review interview reports and **calibrate** the AI's scores against expert judgment.
+- **For Astra and AI data:** write **original, realistic tasks** (e.g. "add pagination to this Express API", "fix the race condition in this booking service") with a starter repo, clear requirements and **hidden tests**; solve or review other SMEs' tasks; grade or compare AI model solutions and write short rationales.
 
-The goal is data that teaches or measures AI coding models, so **precision, consistency and honesty** matter more than speed.`,
+Either way, **precision, consistency and honesty** matter more than speed. Ask them which side this role leans towards.`,
       },
       {
         q: 'Key AI-training terms I should be able to explain',
@@ -274,6 +276,103 @@ If you haven't researched SME rates, say you'd like to understand the scope firs
     ],
   },
   {
+    id: 'chakra-sme',
+    icon: '🎛️',
+    title: 'Full-Stack SME for Chakra',
+    note: 'HackerRank says Chakra\'s rubrics are built with subject matter experts. A full-stack SME may design, score and calibrate full-stack interviews. Expect these.',
+    items: [
+      {
+        q: 'How could a full-stack SME contribute to Chakra?',
+        a: `HackerRank says Chakra interviews run against **rubrics built with experts and subject matter experts** for each role. For a Full Stack Developer role, my guess is that an SME would:
+- define **which skills** a full-stack interview should measure, per seniority level;
+- write **questions, applied scenarios and follow-up paths**;
+- write the **rubric**: what a 1, 3 or 5 answer sounds like, with evidence;
+- **review real interview reports** and check the AI's scores against expert judgment (calibration);
+- keep questions fresh, fair and hard to answer by reading from another AI.
+
+Saying this shows you understand how the product actually works.`,
+      },
+      {
+        q: 'Design a Chakra interview for a mid-level full-stack developer.',
+        a: `Structure it like the round I took (experience, applied scenarios, collaboration, questions), but for full-stack skills:
+1. **Experience (10 min):** "Walk me through a feature you built end to end." Follow up on their own decisions: the data model, the API, how it was tested.
+2. **Applied scenario (20 min):** "The API works in Postman but fails from the React app." Follow-ups: CORS and preflight, cookies, wrong env URL, how they'd debug.
+3. **Code or design task (25 min):** in the shared IDE with the AI assistant allowed: fix a bug across two files, then "how would you make this scale?"
+4. **Collaboration (10 min):** a disagreement in code review; working with product on unclear requirements.
+5. **Their questions (5 min).**
+
+Each block maps to rubric skills: problem-solving, technical depth, judgment, communication, **AI fluency**.`,
+      },
+      {
+        q: 'Write a rubric for one skill, for example API design.',
+        a: `Score on **observable evidence**, with levels:
+- **1:** names REST basics only; no reasoning about status codes, errors or validation.
+- **3:** sensible resources and methods, correct status codes, validation, pagination; explains a trade-off when asked.
+- **5:** all of that, plus idempotency for retries, consistent error shape, auth per route, versioning, and **brings up edge cases unprompted** (concurrent updates, large result sets).
+- **Not Assessed:** the interview never gave them a chance to show it. This is better than scoring zero, and it's reportedly how Chakra handles unshown skills.
+
+Each score must quote **evidence from the transcript**, so a human can check it.`,
+      },
+      {
+        q: 'How do you write follow-up questions that test real depth?',
+        a: `Follow-ups should go **one level deeper on what the candidate just said**, so rehearsed answers run out: "You said you used Redis. What did you cache, and how did you invalidate it?" Then **change a constraint**: "Now there are 10 servers", "now the database is down", "now the user is on a slow phone."
+
+Good follow-ups ask **why** and **what if**, not "define X". Plan a branch for a strong answer (go harder) and a weak one (give a hint and see if they recover), so each candidate is pushed to their real level.`,
+      },
+      {
+        q: 'How do you stop candidates from reading answers from another AI during a voice interview?',
+        a: `Design questions that a generic answer can't satisfy: ask about **their own projects and decisions**, follow up on specifics they mentioned, and change constraints mid-question. AI-read answers tend to be **generic, perfectly structured and detached from the follow-up**.
+
+HackerRank's tooling also helps: interviews can run in the **proctored Desktop App**, and since October 2026 Chakra **flags answers whose language looks LLM-generated**. But question design is the first defence, and that's SME work.`,
+      },
+      {
+        q: 'How would you check that an AI interviewer scores fairly?',
+        a: `**Calibrate against experts.** Have experienced engineers score a set of real interviews independently, then compare with the AI's scores. Look at where they disagree, and fix the rubric or the questions, not just the model.
+
+Then check **fairness**: are scores consistent across accents, non-native English speakers, and people who are nervous or speak slowly? Voice interviews must score **content, not fluency of speech**. Re-check regularly, keep a human review for borderline cases, and track whether high scores actually predict good hires.`,
+      },
+      {
+        q: 'A report scores a candidate 4/5 on React, but the transcript is mostly buzzwords. What do you do?',
+        a: `I'd treat it as a **calibration problem**. First check the evidence the score quotes: does it show real reasoning (trade-offs, a debugging approach, specifics from their work), or just correct terms?
+
+If it's buzzwords, I'd flag it with the transcript lines and propose a fix: tighten the rubric (a 4 needs **an explained trade-off or a concrete example**, not only correct vocabulary) and add a follow-up that forces depth ("what broke, and how did you find it?"). Then re-score similar interviews to check the fix works.`,
+      },
+      {
+        q: 'How do you test full-stack skills in a voice-only interview?',
+        a: `Voice is great for **reasoning, debugging approach, design and experience**: "walk me through how you'd find why this page is slow", "how would you design the data model for X?". It's weak for exact code, so pair it with **a short task in the shared IDE**, or ask the candidate to talk through code they're shown.
+
+Ask for **specific decisions and numbers** from their real work, and use scenarios that cross the stack (a front-end bug caused by an API contract change), because that's where full-stack depth shows.`,
+      },
+      {
+        q: 'What separates junior, mid and senior full-stack answers?',
+        a: `- **Junior:** knows how to make it work; describes steps; needs hints for edge cases.
+- **Mid:** makes good choices on their own; handles errors, validation and tests; explains trade-offs when asked.
+- **Senior:** **raises the trade-offs and risks unprompted** (scale, security, failure modes, cost), designs for change, thinks about the team and operations, and knows when not to build something.
+
+A rubric should describe these levels with **examples of what each sounds like**, so the AI and human reviewers place candidates the same way.`,
+      },
+      {
+        q: 'Which skills belong in a Full Stack Developer rubric?',
+        a: `- **Front end:** components, state, rendering performance, accessibility.
+- **Back end / APIs:** design, validation, auth, error handling.
+- **Data:** modelling, indexing, queries, transactions.
+- **Testing & quality:** what to test, how to debug.
+- **Security & performance:** common vulnerabilities, finding bottlenecks.
+- **Delivery:** deployment, monitoring, handling incidents.
+- **AI fluency:** using AI tools well and verifying their output.
+- **Communication & collaboration.**
+
+Weight them by the role: a front-end-heavy job weights front end more. Not every interview needs every skill; unshown ones are "Not Assessed".`,
+      },
+      {
+        q: 'A candidate uses a different stack (Vue and Django) in a React/Node interview. How do you keep it fair?',
+        a: `Score **concepts, not syntax**. Most full-stack skills transfer: state management, API design, data modelling, testing, security and debugging. The rubric should describe the **skill** ("keeps UI state predictable and avoids unnecessary re-renders"), not the React-specific API.
+
+Only require a specific framework when the job truly needs day-one expertise in it, and say so in the job description. Otherwise good candidates get rejected for vocabulary, not ability.`,
+      },
+    ],
+  },
+  {
     id: 'task-design',
     icon: '🧩',
     title: 'Task Design & Quality Questions',
@@ -340,6 +439,97 @@ Separate must-fix issues (wrong or ambiguous) from suggestions (style). The goal
         a: `Write from **real-world experience**, not from public problem sites, because those are almost certainly in AI training data already. Change the domain, the data shapes and the bug, and never reuse anything from a customer's real assessment.
 
 Keep tasks confidential, don't post them anywhere, and check new tasks for near-duplicates of existing ones. A leaked or memorised task makes the benchmark measure memory, not skill (**contamination**).`,
+      },
+    ],
+  },
+  {
+    id: 'ai-dev',
+    icon: '🧠',
+    title: 'AI-Assisted Development (Opinion Questions)',
+    note: 'HackerRank\'s whole pitch is hiring for the "agentic era". Expect strong "what do you think" questions here; have a clear opinion.',
+    items: [
+      {
+        q: 'Which AI model do you use for development, and what is the latest?',
+        a: `"I mainly use **Claude Code**, Anthropic's coding agent in the terminal. The current generation is the **Claude 5 family**: **Opus 5.5** and **Fable 5.1** at the top end, **Sonnet 5.5** as the balanced everyday model, and **Haiku 5.5** as the fast, cheap one. I use [the model you actually use] for most development work."
+
+Before the interview, run \`/model\` in Claude Code and say **exactly** what you use. A follow-up like "why that one?" is likely, so link it to the next question. In production on OCTAGNT we used **Claude Haiku** at temperature 0 for consistent, low-cost scoring.`,
+      },
+      {
+        q: 'How do you choose between AI models?',
+        a: `"I match the model to the job, on four things: **capability, speed, cost and context size**.
+
+- **Hard thinking** (planning a feature, architecture, a tricky bug across many files): the strongest model, because a wrong plan costs more than the tokens.
+- **Everyday coding** (implementing a planned step, writing tests): a balanced model.
+- **High-volume, simple, repeatable work** (classification, extraction, scoring in production): the smallest fast model, with temperature 0 and strict output. That's why OCTAGNT used Haiku.
+
+And I **measure, not guess**: run a few real examples through two models and compare quality, latency and cost before deciding."`,
+      },
+      {
+        q: 'Developers used to write everything by hand. Why should AI write code at all?',
+        a: `"Because a lot of coding is **typing out decisions that are already made**: boilerplate, CRUD endpoints, test scaffolding, migrations, converting code between languages. AI does that in seconds, and it never gets bored on the tenth similar file.
+
+That frees engineers for the parts that actually need a human: understanding the problem, deciding the design, and checking the result is right. The goal isn't less engineering; it's **less typing and more thinking**. On OCTAGNT, AI-written tests followed our own templates, so we got consistent coverage faster, but a human still reviewed every change."`,
+      },
+      {
+        q: 'What would you give to AI, and what would you keep for humans?',
+        a: `**Give to AI** (fast, low-risk, easy to verify):
+- boilerplate, CRUD, glue code, refactors with tests already in place
+- first drafts of tests, docs and migrations
+- explaining unfamiliar code, searching a large codebase, summarising logs
+
+**Keep with humans** (judgment, accountability, high cost of error):
+- understanding the real requirement and talking to users
+- architecture and trade-offs, data models, security and auth design
+- reviewing and **approving** every change; production incidents
+- anything involving payments, permissions or personal data, line by line
+
+My rule: "**AI drafts, humans decide and verify.** The more expensive a mistake, the more human review it gets."`,
+      },
+      {
+        q: 'If AI writes most of the code, what is a developer\'s job?',
+        a: `"The job moves **up a level**: from writing every line to **specifying, reviewing and verifying**. A developer frames the problem clearly, breaks it into steps, gives the AI the right context, reads the output critically, and proves it works with tests.
+
+That makes judgment more valuable, not less. Someone has to know that a solution which passes the tests still has a race condition. That's exactly why the SME role matters: the tasks and reviews we write are how AI models learn what 'correct' really means."`,
+      },
+      {
+        q: 'Will AI replace developers?',
+        a: `"It will replace **some tasks**, not the need for engineers. Every big jump in tools, from compilers to frameworks to cloud, made each developer able to do more, and the amount of software people wanted grew.
+
+What changes is the skill mix: less memorising syntax, more problem framing, system design, verification and **AI fluency**. Developers who use AI well will replace developers who don't. And I'd rather help define what 'good code' means for AI than ignore it."`,
+      },
+      {
+        q: 'What is "AI fluency", and how would you show it in an interview?',
+        a: `HackerRank describes it as how well you **frame a task for AI, assess its response, and steer it** towards a good result.
+
+To show it: give the AI clear context and constraints instead of a vague request; ask it to plan before coding; **read and test** what it produces instead of pasting it in; catch its mistakes and correct it with specific feedback; and know when to stop and do it yourself. In an AI-assisted interview, the interviewer sees your prompts, so **good prompts and visible verification** are part of your score.`,
+      },
+      {
+        q: 'How should coding assessments change now that candidates can use AI?',
+        a: `"Banning AI tests a world that no longer exists. Better assessments **allow AI and measure how well people use it**, like HackerRank's AI-assisted IDE and Chakra's AI-fluency scoring.
+
+So the tasks need to change: **realistic, multi-file problems** where you must understand the codebase, hidden edge cases that a blind copy-paste misses, and follow-up questions about **why** you made each choice. Then integrity tools focus on outside help that isn't allowed, while the AI assistant is part of the test."`,
+      },
+      {
+        q: 'What are the risks of relying too much on AI for coding?',
+        a: `- **Subtle bugs and security holes** that look correct, because the output is confident.
+- **Skill decay**: if juniors never debug on their own, they can't review AI output later.
+- **Code nobody understands**: large AI changes merged without real review become hard to maintain.
+- **Leaking secrets or customer data** into prompts.
+- **Over-trusting tests the AI also wrote**, since they can share the same blind spot.
+
+"My guardrails: small changes, human review, tests written or checked independently, and no secrets in prompts."`,
+      },
+      {
+        q: 'How do you know AI is actually making you faster, not just feeling faster?',
+        a: `"I look at **outcomes**, not lines of code: time from ticket to merged and working, how often changes get sent back in review, bugs found after release, and time spent fixing AI mistakes.
+
+AI is clearly faster for repetitive work and exploring unfamiliar code. It can be **slower** for subtle logic, where you spend longer checking its answer than writing it yourself. Knowing that boundary is part of using it well."`,
+      },
+      {
+        q: 'Agentic coding vs autocomplete: when do you use which?',
+        a: `**Autocomplete** (inline suggestions) is great while I'm typing: small, local, I stay in control of every line.
+
+An **agent** like Claude Code takes a whole task: reads many files, plans, edits across the project, runs the tests and fixes failures in a loop. I use it for features with a clear spec, refactors and investigations, usually starting in **plan mode** so I approve the plan before any edits. Agents need clearer instructions and more careful review, because they change more at once.`,
       },
     ],
   },
@@ -478,7 +668,8 @@ Once it's answered, I make sure the answer gets into the guidelines, so the next
     items: [
       {
         q: 'About the work',
-        a: `- "What does a typical week look like for a full-stack SME? Mostly creating tasks, reviewing, or evaluating model output?"
+        a: `- "Does this role lean more towards **Chakra** interview content (questions, rubrics, calibration) or **Astra** data (coding tasks and model evaluation)?"
+- "What does a typical week look like for a full-stack SME? Mostly creating tasks, reviewing, or evaluating model output?"
 - "Which stacks or areas are you expanding into next?"
 - "How is a task reviewed before it's accepted? Is it still three independent solves?"
 - "How is SME work measured: volume, quality scores, or both?"`,
