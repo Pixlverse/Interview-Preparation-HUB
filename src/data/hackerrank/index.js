@@ -144,13 +144,21 @@ v1 mainly covers **front-end** work, and the authors list limits: no interactive
       },
       {
         q: 'How does HackerRank say it creates datasets?',
-        a: `From its **Dataset Creation Methodology** document:
-- A global network of **vetted SMEs**; each engagement starts with a **dedicated panel** with verified expertise.
-- Authors follow **detailed, standard instructions**: problem framing, input/output specs and edge cases.
-- Quality: **each task is solved independently by at least three different SMEs**.
-- Work is tracked with **version control and performance dashboards**.
+        a: `**What a "dataset" means here:** AI companies need large numbers of good coding examples to **train** their coding models and to **test** how good those models are. HackerRank sells them that data through **Astra**. Each piece is one **coding task**: a problem, starter code, the correct answer and tests to check it.
 
-So expect questions about following a spec precisely, edge cases, and how you'd check someone else's task.`,
+**How HackerRank says it makes them** (from its public **Dataset Creation Methodology** document):
+1. **Pick the experts:** for each customer project, a **panel of SMEs** with proven skill in the needed area (e.g. full-stack JavaScript).
+2. **Write tasks to a fixed template:** every SME follows the same detailed instructions (how to describe the problem, what goes in and comes out, which edge cases to cover), so tasks stay consistent whoever writes them.
+3. **Triple-check each task:** each task is **solved independently by at least three other SMEs**. If they get different answers or find it confusing, the task is unclear or wrong and gets fixed.
+4. **Track everything:** tasks are kept in **version control** (like Git) and on **dashboards** that measure each SME's quality.
+
+**What an SME could do in that process:**
+- **Author:** write a realistic task with starter code and hidden tests. *"Here's an Express + MongoDB order API; make order creation safe when two requests arrive at once."*
+- **Solver / reviewer:** solve someone else's task without seeing their answer, and report anything unclear or broken. *"It doesn't say what happens with a negative quantity, and a wrong answer still passes."*
+- **Evaluator:** read an AI model's answer, score it against a rubric and explain why. *"It passes the tests but has a race condition, so it's marked down; here's the input that breaks it."*
+- **Comparer:** given two AI answers, say which is better and why. *"B is better: A crashes on an empty list."* Many of these judgments are what the AI company uses to improve the model.
+
+**What it means for the interview:** they'll care that you **follow instructions exactly**, **think of edge cases**, write **clear, checkable feedback**, and stay **consistent** (your 100th review as careful as your first). The Chakra side is similar: interview questions and rubrics instead of coding tasks, and checking the AI's interview scores instead of a model's code.`,
       },
       {
         q: 'What would a full-stack SME probably do day to day?',
