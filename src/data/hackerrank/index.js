@@ -277,9 +277,7 @@ Don't commit to a number of hours you can't keep: consistency matters more in th
       },
       {
         q: 'What are your rate or salary expectations?',
-        a: `Let them give the structure first (hourly, per task or monthly). Then give a **researched range**, not a single number, and tie it to value: "Based on my 3+ years of full-stack experience and production AI work, I'm looking at [range]. I'm flexible depending on the hours and the engagement length."
-
-If you haven't researched SME rates, say you'd like to understand the scope first and get back to them the same day.`,
+        a: `See the **💰 Salary: Asking 12 LPA** group below for the full answer and the pushback questions.`,
       },
     ],
   },
@@ -542,6 +540,100 @@ An **agent** like Claude Code takes a whole task: reads many files, plans, edits
     ],
   },
   {
+    id: 'ai-deep',
+    icon: '🔬',
+    title: 'AI Deep-Dive (Face-to-Face)',
+    note: 'HackerRank is all-in on AI. Expect them to test whether you really understand AI, not just use it.',
+    items: [
+      {
+        q: 'How would you build an AI interviewer like Chakra?',
+        a: `"I've built something close to it: the OCTAGNT voice interviewer. The building blocks:
+1. **Interview plan and rubric:** the role's skills, questions and follow-up rules, written by experts.
+2. **Conversation loop:** speech-to-text for the candidate's answer, an LLM that decides the next question or follow-up based on the plan and what was just said, and text-to-speech to reply, all **streamed** to keep latency low.
+3. **Turn-taking:** detect when the candidate has really finished, and handle interruptions.
+4. **Scoring after the call:** a separate pass scores each skill against the rubric and **quotes evidence** from the transcript.
+5. **Integrity and fairness:** proctoring, flags for AI-generated answers, calibration against human experts, and a human review of borderline cases.
+
+In OCTAGNT that was Twilio, Google Speech-to-Text, Claude and Google Text-to-Speech, with the transcript scored afterwards."`,
+      },
+      {
+        q: 'How does an LLM work, in simple words?',
+        a: `"An LLM is trained on huge amounts of text to **predict the next token** (a word piece), over and over. That simple goal, at a huge scale, gives it broad knowledge and the ability to follow instructions. It's then tuned with human feedback to be helpful and safe.
+
+It doesn't look things up or 'know' facts like a database; it generates the most likely continuation. That's why it can be fluent and **confidently wrong**, and why we ground it with context, check its output, and use tests."`,
+      },
+      {
+        q: 'What is hallucination, and how do you reduce it?',
+        a: `A hallucination is when the model states something false as if it were true: an API that doesn't exist, a wrong fact, a made-up reference.
+
+To reduce it: give the model the **real context** (the code, the docs, the transcript) and tell it to answer only from that; ask for **structured output** that you validate; use **low temperature** for factual tasks; let it say "I don't know"; and **verify** the output with tests or checks. In OCTAGNT, scoring was grounded in the job's extracted requirements and the actual transcript.`,
+      },
+      {
+        q: 'Why did you use temperature 0 for scoring?',
+        a: `"Temperature controls randomness. At **0** the model picks the most likely output, so the **same input gives (nearly) the same result**. For scoring candidates, consistency is essential: two identical answers must get the same score, and a re-run shouldn't change someone's result.
+
+Higher temperature suits creative work, like writing varied interview questions. For evaluation, you want **repeatable, explainable** results."`,
+      },
+      {
+        q: 'How do you evaluate whether an LLM feature is working well (evals)?',
+        a: `"Build an **evaluation set**: real examples with the expected or expert-approved result, including hard and edge cases. Run the feature on it and measure agreement, accuracy and failure types. Do this **every time** the prompt or model changes, like regression tests.
+
+For something like interview scoring, compare the AI's scores with **expert human scores** and check consistency across re-runs. Also monitor in production: failures, cost, latency, and a sample of outputs reviewed by people."`,
+      },
+      {
+        q: 'How do you prevent bias in AI-based hiring?',
+        a: `"Score only **job-relevant evidence** against a clear rubric, never names, accents, gender, age or background. Keep the rubric about **what was said**, not how fluently it was said, which matters a lot for non-native English speakers in voice interviews.
+
+Then **test for it**: compare score distributions across groups, review disagreements with human experts, keep humans in the final decision, and give candidates transparency about how AI is used. Bias isn't fixed once; it needs regular checking."`,
+      },
+      {
+        q: 'What is agentic AI, and why does HackerRank talk about the "agentic era"?',
+        a: `"An **AI agent** doesn't just answer once; it takes a goal, plans steps, **uses tools** (reads files, runs code, calls APIs), checks results and keeps going until the task is done. Claude Code is an example for coding.
+
+For hiring, that changes what matters: if agents write much of the code, engineers must be good at **framing tasks, guiding agents and verifying their work**. That's why HackerRank now assesses AI fluency and lets candidates use AI in interviews, and why tasks must test judgment, not typing."`,
+      },
+      {
+        q: 'What is RAG? Have you used it?',
+        a: `"RAG, retrieval-augmented generation, means **fetching relevant documents at question time** and putting them in the prompt, so the model answers from your data. Usually: split documents into chunks, store embeddings in a vector database, find the chunks most similar to the question, and send them with it.
+
+Honestly, our projects didn't need it: in OCTAGNT the job description and resume were small enough to pass directly in the prompt. I'd use RAG when the knowledge is too large or changes often, for example a question bank of thousands of interview questions."`,
+      },
+      {
+        q: 'Write a good prompt for an AI that reviews code.',
+        a: `Say the structure out loud:
+- **Role and goal:** "You are a senior full-stack reviewer. Review this pull request for correctness and security."
+- **Context:** the requirement, the relevant files, the project's conventions.
+- **What to check, in order:** correctness and edge cases, security, tests, then readability.
+- **Output format:** JSON with \`severity\`, \`file\`, \`line\`, \`issue\`, \`suggestedFix\`; "say 'no issues' if none; don't invent problems."
+- **Constraints:** "only comment on changed lines; quote the code you refer to."
+
+Then **test the prompt** on PRs with known bugs and check it finds them without flooding false alarms.`,
+      },
+      {
+        q: 'What are the biggest limitations of AI coding models today?',
+        a: `- **Large, unfamiliar codebases:** they miss context spread across many files.
+- **Subtle correctness:** concurrency, security and edge cases that tests don't cover.
+- **Overconfidence:** wrong code with a convincing explanation.
+- **Consistency:** the same task can pass once and fail the next time. That's why HackerRank's ASTRA benchmark runs each problem 32 times.
+- **Knowing when to stop or ask:** they guess instead of asking about unclear requirements.
+
+"These are exactly the gaps that good expert-written tasks and reviews help close."`,
+      },
+      {
+        q: 'How should candidate data from AI interviews be handled?',
+        a: `"As sensitive personal data: collect only what's needed, tell candidates clearly that AI is used and how, keep recordings and transcripts **secured and access-controlled**, delete them after a set retention period, and never reuse them for other purposes without consent.
+
+HackerRank states that customer and candidate data isn't used for its AI data business, and I think that boundary is essential for trust."`,
+      },
+      {
+        q: 'How do you keep up with AI changes?',
+        a: `"I use the tools daily, Claude Code for development, so I notice changes in practice. I follow release notes from Anthropic and the tools I use, try new features on real tasks rather than demos, and read engineering write-ups like HackerRank's ASTRA report.
+
+And I keep a simple rule: **try it on real work, measure it, then decide**. That stops me from chasing hype."`,
+      },
+    ],
+  },
+  {
     id: 'ai-eval',
     icon: '🤖',
     title: 'Evaluating AI-Written Code',
@@ -629,6 +721,134 @@ Each of these can be a hidden trap in an assessment task: e.g. a route that forg
         a: `**Measure first**: logs or APM to see where time goes. Common causes: a missing **index** (check with \`explain\`), **N+1 queries**, too much data returned (paginate, select only needed fields), slow external calls in sequence (run them in parallel, add timeouts), or CPU work blocking Node's event loop.
 
 Fix the biggest cause, verify with the same measurement, and add **caching** only when the data allows it.`,
+      },
+    ],
+  },
+  {
+    id: 'salary',
+    icon: '💰',
+    title: 'Salary: Asking 12 LPA',
+    note: 'Anchor on the value of this role, not on a percentage of your last salary. Stay calm, warm and firm.',
+    items: [
+      {
+        q: 'What are your salary expectations?',
+        a: `"I'm looking at **12 LPA**. That's based on the scope of this role and what I bring to it specifically.
+
+I've spent the last three years building **exactly the kind of products HackerRank is focused on now**. SkillKeepr was a hiring platform with recruiter, candidate and admin modules, Boolean candidate search and live video interviews. OCTAGNT was an AI shortlisting platform where I worked on an **AI voice interviewer** that phones candidates, asks screening questions, follows up and scores the conversation with Claude. That's very close to what **Chakra** does.
+
+So I'd be contributing from day one, not learning the domain. I'm also an **immediate joiner** and relocating to Bengaluru for this role. I'm open to discussing how the package is structured, but 12 is a fair number for what I'll deliver."`,
+      },
+      {
+        q: '"That is almost a 100% hike on your last salary. Why should we pay that?"',
+        a: `"I understand why it looks like a big jump, but I'd ask you to look at it as **the value of this role**, not as a percentage of my previous salary.
+
+My last salary reflected the role I **joined** in 2023, not what I grew into. Over three years I went from building features to **owning them across two products**:
+- multi-tenant SaaS on AWS with a database per company;
+- Stripe subscriptions and an add-on marketplace;
+- role-based access across the admin, recruiter and talent modules;
+- leading the Node 16 to 18 runtime migration;
+- fixing critical production issues within 24 hours;
+- shipping **AI features in production** with Claude, including a voice interviewer.
+
+This role needs exactly that combination: **deep MERN skills, hands-on AI experience, and hiring-domain knowledge**. That combination is rare, and it's what you'd otherwise have to train someone into. So 12 is not a hike for the same work; it's a fair price for a different, more specialised role."`,
+      },
+      {
+        q: 'Short version of the "why 12 LPA" argument (if they want it in one breath)',
+        a: `Four points, in this order:
+1. **Domain match:** I've built hiring products, recruiter and candidate modules and an **AI interviewer**, which is HackerRank's core focus right now.
+2. **AI in production:** Claude-based scoring and voice pipelines, plus daily AI-assisted development, so I can judge AI output, not just use it.
+3. **Full-stack depth:** React, Node/TypeScript, MongoDB, PostgreSQL, AWS, Stripe; I can create and review tasks across the whole stack.
+4. **Zero ramp-up and immediate joining:** no notice period, no domain learning curve, and I'm relocating to Bengaluru.
+
+"So the 12 reflects what I'll deliver here, not what I was paid for a smaller role."`,
+      },
+      {
+        q: '"Our budget for this role is lower, around 9-10 LPA."',
+        a: `Don't accept or reject on the spot. Stay positive and ask questions:
+
+"I really want this role, so I'd like to find something that works. Could you tell me how the package is structured: fixed, variable, any joining or performance component? And is there a **review after 3 or 6 months** based on performance?"
+
+If they can't move much: "Could we close the gap with a **guaranteed review at 6 months**, or a joining amount? I'm confident the work will justify it quickly." Decide your **walk-away number before the interview** and don't go below it in the room. You can always say "Let me think about it and get back to you today."`,
+      },
+      {
+        q: '"This is the maximum we can give." How do I handle it?',
+        a: `Don't argue the base number again. **Accept that the base is fixed and move the gap somewhere else.** Say:
+
+"Thank you, I appreciate you being clear. I'm genuinely keen on this role. Since the fixed amount can't move, could we look at other parts of the offer to bridge the gap?"
+
+Then ask, in this order (strongest first):
+1. **Joining bonus** (one-time): "A one-time joining bonus to cover the move to Bengaluru."
+2. **Relocation support**: travel, the first month's stay, or the rental deposit.
+3. **A written salary review at 3 or 6 months**, tied to clear goals: "If I meet these, my pay moves to 12."
+4. **Performance or variable pay** on top of the fixed amount.
+5. Smaller extras: hybrid or remote days, a learning budget, laptop or internet allowance.
+
+Get whatever they agree to **in the offer letter**, not just verbally.`,
+      },
+      {
+        q: 'How do I ask for a joining bonus or relocation support?',
+        a: `Tie it to a **real cost**, not to wanting more money:
+
+"Moving to Bengaluru has real upfront costs: travel, a **rental deposit** (deposits in Bengaluru are high), furniture and the first month's living costs before my first salary. Since the fixed pay is capped, would a **one-time joining bonus or relocation allowance** of around ₹50,000 to ₹1,00,000 be possible? That would let me focus fully on the work from day one."
+
+Companies often find a **one-time** amount easier to approve than a higher salary, because it doesn't repeat every year. If they offer a clawback condition (repay it if you leave within a year), that's normal; just make sure the period is reasonable.`,
+      },
+      {
+        q: 'How do I use Bengaluru\'s cost of living in the conversation?',
+        a: `Use it as **supporting context, never as the main reason**. The main reason is always your value; Bengaluru explains why the number has to be realistic:
+
+"Part of how I arrived at 12 is that the role is in **Bengaluru**, where rent, deposits and daily costs are significantly higher than where I've been working. I'm relocating for this role, so the offer needs to work in Bengaluru terms."
+
+Don't list personal expenses, and don't make it sound like a complaint. One sentence is enough.`,
+      },
+      {
+        q: 'They offer less than 12 and want an answer right now. What do I say?',
+        a: `Never accept or reject under pressure. Say:
+
+"Thank you, I'm really interested. I'd like to look at the full offer in writing, including the fixed and variable split and any joining or relocation support, and come back to you **by tomorrow**."
+
+That's normal and professional. Use the time to compare the offer with your **walk-away number** (decide it before the interview), work out the **monthly in-hand** amount after tax and Bengaluru rent, and then reply with one clear counter or an acceptance.`,
+      },
+      {
+        q: 'What should I check in the written offer?',
+        a: `- **Employer:** Zysk or HackerRank, and **contract or full-time**.
+- **CTC breakdown:** fixed, variable (and how it's decided), PF, insurance. Work out the **monthly in-hand** amount.
+- **Joining bonus / relocation:** the amount, when it's paid, and any repayment (clawback) period.
+- **Salary review:** the date and conditions, **in writing**.
+- **Location and work mode:** Bengaluru office, hybrid or remote; the joining date.
+- **Contract terms (if contract):** duration, notice period, payment date, TDS.
+- **NDA / IP:** what you can and can't do outside work.`,
+      },
+      {
+        q: '"You are not working right now. Why ask for a hike at all?"',
+        a: `"My role at Haspaces ended in September 2026, but my skills and experience didn't. The salary should reflect **what I can do for you**, not my employment status that month.
+
+And it's an advantage for you: I can **join immediately**, with no notice period and no counter-offer risk. You get someone productive on day one in exactly your domain." Say it calmly, without sounding defensive.`,
+      },
+      {
+        q: '"What is your minimum?" or "Is 12 negotiable?"',
+        a: `Don't name your minimum; it becomes the offer. Say:
+
+"12 is what I believe is fair for this role, and I've thought about it carefully. I'm flexible on **how** it's structured. If you can share the best offer you can make, I'll consider the whole package seriously: the role, the learning, and the growth path."
+
+Keep your real walk-away number private.`,
+      },
+      {
+        q: '"This is a contract role. What hourly or monthly rate do you expect?"',
+        a: `Convert 12 LPA so you can answer instantly:
+- **12 LPA ≈ ₹1,00,000 a month.**
+- At about 160 working hours a month, that's **≈ ₹625 an hour**.
+
+For a **contract**, ask for a bit more than the full-time number, because contracts usually come without PF, insurance, paid leave or job security: "For a contract, I'd be looking at around ₹1,00,000 to ₹1,10,000 a month, or about ₹650-700 an hour, given there are no benefits." Confirm whether **TDS** will be deducted and whether payment is monthly.`,
+      },
+      {
+        q: 'Rules for the salary conversation',
+        a: `- **Let them raise it first.** If HR from Zysk already handles salary, keep it short with the HackerRank team.
+- **Never apologise** for the number, and never justify it with personal needs. Justify it with **value**.
+- **Don't lie about your last CTC.** It can be checked with payslips. The argument is the role's value, so the past number doesn't need hiding.
+- **Be warm**: "I'm excited about this role" before and after the number.
+- **Get it in writing** before you accept: CTC split, fixed vs variable, contract terms.
+- If unsure, "Let me think about it and get back to you by tomorrow" is always fine.`,
       },
     ],
   },
