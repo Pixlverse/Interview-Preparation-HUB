@@ -252,12 +252,6 @@ Second, **Chakra** shows the company is rethinking hiring for engineers who work
 Likely follow-ups: "Why a separate service?" (long-lived WebSocket calls don't fit the request/response API) and "Why not a ready-made voice platform?" (control of the question flow, cost per call, owning the scoring, though a managed platform is faster to start with). SME bonus: "Turn-taking would make a great evaluation task: the visible tests pass on clean audio, and hidden tests add pauses and interruptions."`,
       },
       {
-        q: 'Tell me about the hardest bug you fixed.',
-        a: `Use STAR, and focus on the **method**: the symptom, how I reproduced it, how I narrowed it down (logs, a failing test, bisecting), the root cause, the fix, and **what I added so it can't come back** (a test or an alert).
-
-Interviewers for this role care that you debug systematically and verify the fix, because that's the same skill as writing and checking tasks.`,
-      },
-      {
         q: 'How did you use AI (LLMs) in your work?',
         a: `"On OCTAGNT we used **Claude** in production: Claude Haiku at **temperature 0** with structured JSON output for job analysis and candidate scoring, and in a voice pipeline (Twilio → Google Speech-to-Text → Claude → Google Text-to-Speech) for the AI interviewer.
 
@@ -278,6 +272,85 @@ Don't commit to a number of hours you can't keep: consistency matters more in th
       {
         q: 'What are your rate or salary expectations?',
         a: `See the **💰 Salary: Asking 12 LPA** group below for the full answer and the pushback questions.`,
+      },
+    ],
+  },
+  {
+    id: 'earlier-rounds',
+    icon: '🔁',
+    title: 'Asked in My First Two Rounds',
+    note: 'These came up with Zysk and in the Chakra round. Expect the face-to-face panel to dig deeper into them.',
+    items: [
+      {
+        q: 'How do you use AI in coding ideally and efficiently?',
+        a: `"My workflow with Claude Code has five steps:
+1. **Plan first.** For anything bigger than a small fix I start in **plan mode**: Claude reads the code and proposes a plan, and I correct it before any file is touched.
+2. **Give real context.** The exact files, a similar feature to copy, the constraints, and how we'll know it's done ('tests pass, types clean'). A **CLAUDE.md** file holds the project's standing rules.
+3. **Small steps.** One change at a time, each reviewed and tested, committed in small pieces so anything can be reverted.
+4. **Verify everything.** I read every diff and run the tests, type checks and the app myself. AI output is a draft until I've checked it.
+5. **Keep the context clean.** One task per session, \`/clear\` between unrelated tasks, and subagents for big searches.
+
+Used like that, AI removes the typing and searching, and I keep the thinking and the responsibility."`,
+      },
+      {
+        q: 'What would you give to AI, and what would you keep for humans?',
+        a: `**Give to AI** (fast, low-risk, easy to verify):
+- boilerplate, CRUD, glue code, refactors with tests already in place
+- first drafts of tests, docs and migrations
+- explaining unfamiliar code, searching a large codebase, summarising logs
+
+**Keep with humans** (judgment, accountability, high cost of error):
+- understanding the real requirement and talking to users
+- architecture and trade-offs, data models, security and auth design
+- reviewing and **approving** every change; production incidents
+- anything involving payments, permissions or personal data, line by line
+
+My rule: "**AI drafts, humans decide and verify.** The more expensive a mistake, the more human review it gets."`,
+      },
+      {
+        q: 'Tell me about a bug that occurred and how you tackled it.',
+        a: `Use a real one from OCTAGNT, told with STAR:
+
+- **Situation:** "On OCTAGNT, Claude scored candidates and analysed job descriptions, and we expected clean JSON back. In production, scoring **sometimes failed**: the model occasionally wrapped the JSON in extra text, and under load some API calls failed."
+- **Task:** "Scoring is the core of the product, so a failed score meant a recruiter saw an incomplete shortlist. I had to make it reliable."
+- **Action:** "I first reproduced it from the logs and found two separate causes: **format drift** in the model's reply, and **rate-limit/overload errors**. For the format, I set **temperature 0**, tightened the prompt to 'return ONLY valid JSON' with the exact shape, and wrote a **tolerant parser** that extracts the JSON even if extra text slips in. For load, I added **retries with exponential backoff**. And as a safety net, **heuristic fallbacks**, so scoring never fully fails."
+- **Result:** "Scoring became dependable instead of occasionally empty. Add your real outcome here if you have one. The lesson I took: never trust LLM output blindly; validate it, retry it, and always have a fallback."
+
+My general method for any bug: **acknowledge, contain, diagnose from logs, fix with a test that reproduces it, then learn** (a short post-mortem).`,
+      },
+      {
+        q: 'How do you choose between AI models?',
+        a: `"I match the model to the job, on four things: **capability, speed, cost and context size**.
+
+- **Hard thinking** (planning a feature, architecture, a tricky bug across many files): the strongest model, because a wrong plan costs more than the tokens.
+- **Everyday coding** (implementing a planned step, writing tests): a balanced model.
+- **High-volume, simple, repeatable work** (classification, extraction, scoring in production): the smallest fast model, with temperature 0 and strict output. That's why OCTAGNT used Haiku.
+
+And I **measure, not guess**: run a few real examples through two models and compare quality, latency and cost before deciding."`,
+      },
+      {
+        q: 'How do you create a skill in Claude Code (or the equivalent in other AI tools)?',
+        a: `**Claude Code:** a skill is a folder with a **\`SKILL.md\`** file. The top has a short YAML header with a **\`name\`** and a **\`description\`**, then the instructions, plus optional scripts or templates in the same folder.
+- **Project skill:** \`.claude/skills/<name>/SKILL.md\`, committed to git so the whole team shares it.
+- **Personal skill:** \`~/.claude/skills/<name>/SKILL.md\`.
+- Claude reads only the descriptions at first, and loads the full skill when a task matches, or when you call it with \`/name\`. So the **description must say clearly when to use it**.
+
+Example: a "write-api-tests" skill describing our test layers, what to mock and the test cases to cover, so every generated test follows one style.
+
+**Other tools:** GitHub Copilot reads repo-wide instructions from **\`.github/copilot-instructions.md\`**, and Cursor uses **rules files** in \`.cursor/rules/\`. Same idea: write the team's conventions down once so the AI follows them every time.`,
+      },
+      {
+        q: 'What tricks do you use to get the best out of AI coding assistants?',
+        a: `- **Plan before code:** "Don't write code yet; list the files you'd change and why."
+- **Give an example to copy:** "Follow the pattern in \`ordersController.ts\`." That works better than describing the style.
+- **Ask it to ask:** "Ask me questions before you start if anything is unclear."
+- **Test first for bugs:** "Write a failing test that reproduces this, then fix it."
+- **Set a done-check:** "Run the tests and the type checker and show me the result."
+- **Paste real evidence:** the exact error, the stack trace, a screenshot of the UI.
+- **Stop early:** press **Esc** and correct it the moment it goes the wrong way.
+- **Start fresh when confused:** \`/clear\` and a better prompt beat a long, muddled session.
+- **Save repeated corrections** to CLAUDE.md or a skill, so you only explain once.
+- **Use the right model:** the strongest for planning and hard bugs, a faster one for routine work.`,
       },
     ],
   },
@@ -461,35 +534,10 @@ Keep tasks confidential, don't post them anywhere, and check new tasks for near-
 Before the interview, run \`/model\` in Claude Code and say **exactly** what you use. A follow-up like "why that one?" is likely, so link it to the next question. In production on OCTAGNT we used **Claude Haiku** at temperature 0 for consistent, low-cost scoring.`,
       },
       {
-        q: 'How do you choose between AI models?',
-        a: `"I match the model to the job, on four things: **capability, speed, cost and context size**.
-
-- **Hard thinking** (planning a feature, architecture, a tricky bug across many files): the strongest model, because a wrong plan costs more than the tokens.
-- **Everyday coding** (implementing a planned step, writing tests): a balanced model.
-- **High-volume, simple, repeatable work** (classification, extraction, scoring in production): the smallest fast model, with temperature 0 and strict output. That's why OCTAGNT used Haiku.
-
-And I **measure, not guess**: run a few real examples through two models and compare quality, latency and cost before deciding."`,
-      },
-      {
         q: 'Developers used to write everything by hand. Why should AI write code at all?',
         a: `"Because a lot of coding is **typing out decisions that are already made**: boilerplate, CRUD endpoints, test scaffolding, migrations, converting code between languages. AI does that in seconds, and it never gets bored on the tenth similar file.
 
 That frees engineers for the parts that actually need a human: understanding the problem, deciding the design, and checking the result is right. The goal isn't less engineering; it's **less typing and more thinking**. On OCTAGNT, AI-written tests followed our own templates, so we got consistent coverage faster, but a human still reviewed every change."`,
-      },
-      {
-        q: 'What would you give to AI, and what would you keep for humans?',
-        a: `**Give to AI** (fast, low-risk, easy to verify):
-- boilerplate, CRUD, glue code, refactors with tests already in place
-- first drafts of tests, docs and migrations
-- explaining unfamiliar code, searching a large codebase, summarising logs
-
-**Keep with humans** (judgment, accountability, high cost of error):
-- understanding the real requirement and talking to users
-- architecture and trade-offs, data models, security and auth design
-- reviewing and **approving** every change; production incidents
-- anything involving payments, permissions or personal data, line by line
-
-My rule: "**AI drafts, humans decide and verify.** The more expensive a mistake, the more human review it gets."`,
       },
       {
         q: 'If AI writes most of the code, what is a developer\'s job?',
