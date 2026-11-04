@@ -8,6 +8,201 @@ export const HR_UPDATED = '1 November 2026';
 
 export const HR_GROUPS = [
   {
+    id: 'final-round',
+    icon: '🏁',
+    title: 'Final Round: AI-Assisted Coding Task',
+    note: 'A 90-minute face-to-face round. The coding task matters most, but they judge HOW you understand, debug and use AI, not how fast you type.',
+    items: [
+      {
+        q: 'What is this round, in one minute?',
+        a: `- **Format:** 1.5 hours, face to face, with a panel of three. Mostly a **hands-on task** in the HackerRank portal, plus some simple conversation.
+- **The task:** an **unfamiliar codebase with bugs**, a **problem statement**, and often a **technical spec or README**. An **AI assistant** is built into the portal, so you never need to leave it.
+- **What they judge:** not the final code. They watch how you **understand** the problem, **navigate** the code, **find** the bug, **plan** the fix, **use AI**, and whether your **core concepts** are strong.
+
+The one sentence to remember: **"Understand first, then use AI. Don't jump into the code."**`,
+      },
+      {
+        q: 'Who is on the panel, and what will each person look for?',
+        a: `My guess from their titles:
+- **Siddhant D., Technical Product Manager II:** do you understand **the problem and the user's need**, read the spec carefully, ask good questions, and explain trade-offs simply?
+- **Sahil Phulwani, Product Developer II:** the engineer. Can you **read unfamiliar code, debug systematically, use AI well**, and do you know the core concepts (React, Node, APIs, databases)?
+- **Adhiraj Cheema, Project Manager:** do you **plan before acting, manage your time**, communicate progress clearly, and finish with a clear summary?
+
+So **talk while you work**. All three can only judge what they can see and hear.`,
+      },
+      {
+        q: 'Guarded vs unguarded AI: how do I tell, and what changes?',
+        a: `**Guarded AI**: the task **has test cases**.
+- The AI **guides** you but won't hand over the answer.
+- The task is **easier** to navigate.
+- Your job: understand it, find the bug, fix it, **make the tests pass**.
+- Ask the AI to **explain and point**, not to solve: "Which file handles X?", "Why would this test fail?"
+
+**Unguarded AI**: the task has **no test cases**.
+- The AI has **no limits** and will give full answers.
+- The task is **more complex**.
+- Your job: **design the solution yourself and write your own tests**, using the AI as a fast helper.
+- The risk is letting the AI do everything. They want to see **your** plan and judgment, so plan first, use AI for drafts, **review every line**, and prove it with **tests you wrote**.`,
+      },
+      {
+        q: 'The 6-step approach (memorise this)',
+        a: `**Understand → Map → Find → Plan → Fix → Prove**
+
+1. **Understand:** read the problem statement, the tech spec and the README. Say it back in your own words: what should happen, and what happens instead?
+2. **Map:** look at the folder structure, find the entry point, and follow the flow of the feature involved. Use AI to explain.
+3. **Find:** run the app or the tests, read the error, trace the data, and **locate the exact line** causing the bug.
+4. **Plan:** say your fix plan **out loud before coding**: what you'll change, why, and which edge cases matter.
+5. **Fix:** make the **smallest correct change**. AI can draft it; you review it.
+6. **Prove:** run the tests (guarded), or **write your own tests** (unguarded). Then explain what you did.
+
+The panel cares most about steps 1-4. A correct fix after a clear process beats a fast fix with no explanation.`,
+      },
+      {
+        q: 'Step 1, Understand: what exactly do I do?',
+        a: `- Read the **problem statement** slowly, then the **tech spec / README**.
+- Write 3 short notes: **expected behaviour**, **actual behaviour**, **constraints** (don't change the API, use this library, and so on).
+- **Say it back**: "So the requirement is X; right now Y happens; I'm not allowed to change Z. Is that correct?"
+- Ask the panel **one or two clarifying questions** if anything is unclear. This is a strength, not a weakness.
+
+Only now open the code. **Don't open files before you know what you're looking for.**`,
+      },
+      {
+        q: 'Step 2, Map the codebase: how do I navigate unfamiliar code fast?',
+        a: `- **Top-down:** folder structure → \`package.json\` (scripts, libraries) → entry point (\`index.js\`, \`app.js\`, \`main.jsx\`, routes).
+- **Follow one path:** for a bug in "add to cart", follow it: UI button → handler → API call → route → controller/service → database → response → UI update.
+- **Search** for keywords from the problem statement (a function name, an error message, a route).
+- Use AI as a **guide**: "Explain the structure of this project and where [feature] is handled."
+
+Say what you find: "The request starts in \`routes/orders.js\`, goes to \`orderService\`, and the price is calculated in \`utils/pricing.js\`."`,
+      },
+      {
+        q: 'Step 3, Find the bug: how do I debug systematically?',
+        a: `- **Reproduce it:** run the failing test or the app. Read the **exact error message and stack trace**; they usually point to the file and line.
+- **Compare** expected with actual at each step of the flow; find **where the data first goes wrong**.
+- **Add a quick log** (\`console.log\`) or ask the AI to explain a suspicious function.
+- **Form a hypothesis and test it**: "I think the filter uses the wrong field. If so, the output will include inactive users." Then check.
+
+Common bug types: wrong condition (\`<\` vs \`<=\`, \`==\` vs \`===\`), **missing \`await\`**, wrong field name, null/undefined not handled, wrong status code, **mutating React state**, wrong \`useEffect\` dependencies, missing \`key\`, an off-by-one in pagination, unhandled errors, a wrong database query filter.`,
+      },
+      {
+        q: 'Steps 4-6, Plan, fix and prove: what does good look like?',
+        a: `**Plan (out loud):** "The bug is in \`calculateTotal\`: it ignores the discount when quantity is above 10. I'll fix the condition, keep the function signature the same, and check the zero-quantity and no-discount cases."
+
+**Fix:**
+- Change **only what's needed**; don't refactor unrelated code.
+- If AI drafts it, **read the diff** and say why it's correct.
+
+**Prove:**
+- Run the tests; all should pass, including ones that passed before.
+- If there are **no tests (unguarded)**, write them: one normal case, two or three **edge cases** (empty, zero, maximum, invalid input), and one **error case**.
+- Then give a **30-second summary**: the problem, the root cause, the fix, how you verified it, and what you'd improve with more time.`,
+      },
+      {
+        q: 'The ideal prompts: short ones I can remember',
+        a: `**The formula: Context + Goal + Limit.** "In [file/feature], help me [goal], without [limit]."
+
+- **Understand:** "Summarise this problem statement and spec in simple points. What is the expected behaviour?"
+- **Map:** "Explain this project's structure. Where is [feature] handled?"
+- **Trace:** "Walk me through how a request to [route] flows through the code."
+- **Find:** "This test fails with [error]. Don't fix it yet; explain why it fails."
+- **Check a guess:** "I think the bug is [X] in [file]. Am I right? What else could cause it?"
+- **Plan:** "Here's my fix plan: [plan]. What edge cases am I missing?"
+- **Fix:** "Make only this change in [file]: [change]. Don't touch other files."
+- **Test:** "Write tests for [function]: a normal case, edge cases and an error case."
+- **Review:** "Review my change for bugs, edge cases and side effects."
+
+With **guarded AI**, ask it to **explain and point**, not to solve.`,
+      },
+      {
+        q: 'How do I show I use AI well (not just copy from it)?',
+        a: `- **Think first, then ask.** Read the problem yourself before your first prompt.
+- **Ask specific questions** with context (a file, an error, a goal), never "fix this" or pasting the whole task.
+- **Verify every answer:** "The AI says the bug is in X. Let me check that file myself." Sometimes it's wrong; **catching that is a big plus**.
+- **Stay in control:** you choose the plan; AI helps with explanations, drafts and tests.
+- **Narrate it:** "I'm asking the AI to explain this function because the naming is unclear."
+
+That is exactly HackerRank's idea of **AI fluency**: framing the task, judging the answer, and steering towards a good result.`,
+      },
+      {
+        q: 'What should I say while working? (think-aloud phrases)',
+        a: `- "First I want to understand the requirement before touching the code."
+- "Let me restate it: the expected behaviour is…, but currently…"
+- "I'll start from the entry point and follow the flow for this feature."
+- "My hypothesis is…; let me verify it."
+- "I'm asking the AI to explain this part, then I'll confirm it in the code."
+- "I found the root cause: …"
+- "Before changing anything, here's my plan…"
+- "Let me run the tests to make sure nothing else broke."
+- "If I had more time, I'd also…"
+
+Silence is the biggest risk. **Keep a light, steady commentary.**`,
+      },
+      {
+        q: 'How should I split the time?',
+        a: `For a coding task of about **60 minutes** (adjust if it's shorter or longer):
+- **Understand:** ~10 min
+- **Map the code:** ~10 min
+- **Find the bug:** ~15 min
+- **Plan:** ~5 min
+- **Fix:** ~10 min
+- **Prove + summarise:** ~10 min
+
+If you're stuck on finding the bug for more than ~10 minutes, **say so and change approach**: run a different test, add logs, or ask the AI a narrower question. Leave time to **explain**; an explained, partly finished solution scores better than a silent, rushed one.`,
+      },
+      {
+        q: 'How do I write my own tests quickly (unguarded tasks)?',
+        a: `Use whatever test setup the project already has (look at \`package.json\` scripts and existing test files). Cover:
+- **Happy path:** normal input gives the right output.
+- **Edge cases:** empty list, zero, very large values, duplicates, missing fields.
+- **Error case:** invalid input returns the right error or status code.
+- **The bug itself:** a test that **failed before your fix and passes after**. That's the strongest proof.
+
+Typical tools: **Jest** for functions, **React Testing Library** for components (render, click, check the text), **Supertest** for Express APIs (call the route, check the status and body). You can ask the AI: "Write Jest tests for [function] covering these cases: …", then **read and adjust** them.`,
+      },
+      {
+        q: 'What mistakes should I avoid?',
+        a: `- **Jumping into the code** before understanding the problem.
+- **Pasting the whole task into the AI** and accepting the answer.
+- **Accepting AI code without reading it**, or not being able to explain it.
+- **Changing or deleting tests** to make them pass.
+- **Fixing many things at once**, so you can't tell what worked.
+- **Working in silence** for long stretches.
+- **Ignoring the spec**, e.g. changing a function signature or response format it fixes.
+- **Leaving the portal** to search elsewhere. Everything you need, including the AI, is inside.`,
+      },
+      {
+        q: 'What if I get stuck?',
+        a: `Stay calm and **make your thinking visible**:
+1. Say where you are: "I've confirmed the data is correct until the service; it goes wrong after this function."
+2. **Narrow the question**: ask the AI about one function or one error, not the whole problem.
+3. **Try a different angle**: run a single test, add a log, check the input data, re-read the spec.
+4. If time is short, **explain your best hypothesis and the plan** you'd follow.
+
+Panels often give a hint if you're communicating well. Being stuck is fine; **being stuck silently** is what hurts.`,
+      },
+      {
+        q: 'Which core concepts should I refresh the night before?',
+        a: `The panel said **core concepts matter**. Quick list (all on the 📝 Revise MERN page):
+- **JavaScript:** async/await and promises, the event loop, closures, \`==\` vs \`===\`, array methods.
+- **React:** state and props, \`useEffect\` dependencies, re-renders, keys, controlled inputs, not mutating state.
+- **Node/Express:** middleware order, error handling, async errors, status codes, request validation.
+- **MongoDB/SQL:** queries and filters, indexes, aggregation basics, N+1 queries.
+- **APIs:** REST design, pagination, auth (JWT/cookies), CORS.
+- **Testing:** Jest, React Testing Library, Supertest basics.
+
+These are exactly the areas where a planted bug is likely to sit.`,
+      },
+      {
+        q: 'How do I finish the task strongly?',
+        a: `Give a **clear, short summary** (about 30-60 seconds):
+
+"The problem was [symptom]. I read the spec and traced the flow from [entry] to [file]. The root cause was [cause]. I fixed it by [change], kept [constraint] intact, and verified it with [tests]. I used the AI to [explain X / draft tests], and checked its output myself. With more time, I'd add [extra test / refactor / edge case]."
+
+Then ask: **"Would you like me to walk through any part in more detail?"** This shows confidence and opens a discussion on your terms.`,
+      },
+    ],
+  },
+  {
     id: 'process',
     icon: '🗺️',
     title: 'My Process So Far',
