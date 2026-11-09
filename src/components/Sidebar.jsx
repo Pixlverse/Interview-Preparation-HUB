@@ -5,7 +5,7 @@ import { useStudy } from '../context/StudyContext.jsx';
 import ProgressBar from './ProgressBar.jsx';
 import { LEVEL_DOT } from './Badges.jsx';
 import { REVISE_COUNT } from '../data/revise/index.js';
-import { HR_COUNT } from '../data/hackerrank/index.js';
+import { SCENARIO_COUNT } from '../data/scenarios/index.js';
 
 const navCls = ({ isActive }) =>
   `flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium ${
@@ -47,10 +47,10 @@ export default function Sidebar({ onNavigate }) {
             {REVISE_COUNT}
           </span>
         </NavLink>
-        <NavLink to="/hackerrank" className={navCls} onClick={onNavigate}>
-          🎯 HackerRank Assessment
+        <NavLink to="/scenarios" className={navCls} onClick={onNavigate}>
+          🧠 Real-World Scenarios
           <span className="ml-auto rounded-full bg-indigo-100 px-1.5 text-xs text-indigo-700 dark:bg-indigo-900/50 dark:text-indigo-300">
-            {HR_COUNT}
+            {SCENARIO_COUNT}
           </span>
         </NavLink>
         <NavLink to="/revise" className={navCls} onClick={onNavigate}>

@@ -9,7 +9,7 @@ import TopicPage from './pages/TopicPage.jsx';
 import BookmarksPage from './pages/BookmarksPage.jsx';
 import QuickRevisePage from './pages/QuickRevisePage.jsx';
 import ReviseMernPage from './pages/ReviseMernPage.jsx';
-import HackerRankPage from './pages/HackerRankPage.jsx';
+import ScenariosPage from './pages/ScenariosPage.jsx';
 import RapidFirePage from './pages/RapidFirePage.jsx';
 import SearchPage from './pages/SearchPage.jsx';
 import ProblemsPage from './pages/ProblemsPage.jsx';
@@ -94,7 +94,7 @@ export default function App() {
               <Route path="/problems" element={<ProblemsPage />} />
               <Route path="/bookmarks" element={<BookmarksPage />} />
               <Route path="/revise-mern" element={<ReviseMernPage />} />
-              <Route path="/hackerrank" element={<HackerRankPage />} />
+              <Route path="/scenarios" element={<ScenariosPage />} />
               <Route path="/revise" element={<QuickRevisePage />} />
               <Route path="/rapid-fire" element={<RapidFirePage />} />
               <Route path="/search" element={<SearchPage />} />

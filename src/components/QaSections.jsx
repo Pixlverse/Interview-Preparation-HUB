@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import RichText from './RichText.jsx';
 
-// Grouped Q&A for last-minute reading (Revise MERN, HackerRank Assessment):
+// Grouped Q&A for last-minute reading (Revise MERN, Real-World Scenarios):
 // topic chips that jump to each group, and a "hide answers" mode to test yourself.
 export default function QaSections({ groups }) {
   // Off: read straight through. On: test yourself, tap a question to see its answer.
