@@ -2756,7 +2756,7 @@ print("pilot on:", is_enabled("energy_anomaly_alerts", "SE-MALMO-01"))`,
 
 Canary: Argo Rollouts sends ~10% of traffic to the new version (by pod ratio, or exactly with a mesh/Gateway), runs the analysis every minute for 5 minutes, and **aborts and rolls back automatically** if the 5xx ratio is 1% or more. Otherwise it goes to 50%, waits 10 minutes, then 100%.
 
-The flag snippet prints \`41 buildings, N with the new alerts\` (N is roughly 10% of the 40 hashed buildings plus the pilot; the exact number depends on the hash but is the same on every run) and \`pilot on: True\`. Each building's answer is stable, so a building does not flicker between old and new behaviour.`,
+The flag snippet prints \`41 buildings, 4 with the new alerts\` (the pilot plus the hashed buildings that fall in the 10% bucket — the exact count depends on the hash but is identical on every run) and \`pilot on: True\`. Each building's answer is stable, so a building does not flicker between old and new behaviour.`,
       questions: [
         {
           q: 'Compare rolling, blue-green and canary.',
@@ -3170,6 +3170,881 @@ The integration test starts a real PostgreSQL 16 container, creates the table, a
         'Follow-up trap: "What coverage % do you aim for?" A number like 80% is a rough guide, but I care more that critical logic and edge cases are tested and that tests fail when behaviour breaks.',
       ],
       takeaway: 'Many unit tests, real-dependency integration tests, few E2E, plus contract, data-quality and infrastructure checks — all automated in CI.',
+    },
+    {
+      id: 'cicd-for-data-databricks',
+      title: 'CI/CD for Data Code: Testing PySpark, Databricks Asset Bundles, dev → test → prod, Schema Migrations',
+      level: 'advanced',
+      priority: 'must',
+      frequency: 'very common',
+      summary: 'Treat pipelines like software: package PySpark logic as a tested Python wheel, define Databricks jobs as code in an Asset Bundle (databricks.yml), deploy the same bundle to dev/test/prod targets from CI with a service principal, and version schema changes as migrations.',
+      what: `Data teams used to edit notebooks directly in production. For a serious platform, **data code gets the same CI/CD as an API**:
+
+1. **Code in Git** — transformation logic in normal Python modules (\`src/building_energy/transforms.py\`), not only in notebooks.
+2. **Unit tests** — run PySpark locally in CI with a tiny \`SparkSession\` (\`local[1]\`) and small hand-made DataFrames. Spark 3.5 has \`pyspark.testing.assertDataFrameEqual\`.
+3. **Package** — build a Python **wheel** (\`.whl\`) as the artifact.
+4. **Define jobs as code** — **Databricks Asset Bundles (DABs)**: a \`databricks.yml\` file that describes jobs, pipelines, schedules, clusters and permissions, plus **targets** (dev, test, prod) with different workspaces and variables. The Databricks CLI (\`databricks bundle validate / deploy / run\`) deploys it.
+5. **Promote** — CI deploys to **dev** on every merge, runs an integration job on sample data in **test**, then after approval deploys the same commit to **prod**.
+6. **Schema changes** — versioned migration scripts (e.g. \`V012__add_co2_to_readings.sql\`) applied by the pipeline, never hand-run SQL in prod.
+
+#### Deeper version
+- **Bundle modes:** \`mode: development\` prefixes resources with your user name and pauses schedules, so each developer gets an isolated copy; \`mode: production\` enforces checks (e.g. run as a service principal, no personal paths).
+- **Identity:** prod jobs \`run_as\` a **service principal**; CI authenticates with OIDC (GitHub/Azure DevOps workload identity federation to Entra ID, or Databricks' own OIDC federation) — no personal access tokens.
+- **Environment isolation:** separate workspaces (or at least separate **Unity Catalog** catalogs: \`buildings_dev\`, \`buildings_test\`, \`buildings_prod\`) passed in as a bundle variable. Code never hard-codes a catalog name.
+- **Integration tests:** run the deployed job in test against a fixed sample dataset and assert on output tables (row counts, key uniqueness, known KPI values).
+- **Data migrations on Delta:** additive changes (\`ALTER TABLE ... ADD COLUMNS\`) are safe; renames/drops need **column mapping** enabled; type changes and backfills are jobs of their own. Use expand-and-contract so old and new job versions can coexist. Delta **time travel** (\`RESTORE TABLE ... TO VERSION AS OF\`) is a safety net. For Postgres/SQL Server serving databases use Flyway, Liquibase or Alembic.
+- **Declarative pipelines:** Databricks renamed **Delta Live Tables (DLT)** to **Lakeflow Declarative Pipelines** in 2025 (and Workflows to **Lakeflow Jobs**); bundles deploy those too, and their **expectations** are built-in data-quality tests.
+- **Databricks Connect** lets local code/tests run against a remote cluster when local Spark is not enough.
+- **Version honesty:** Databricks renames products often; check current docs for exact bundle field names (for example serverless job environments) before an interview demo.`,
+      why: `The JD says "CI/CD" and "Databricks hands-on is a must" in the same breath. Notebook edits in prod cause untested KPI changes, no rollback and no audit trail — exactly what breaks trust in energy and ESG numbers. Bundles + tests + promotion give versioned, reviewed, reproducible data pipelines across dev, test and prod workspaces.`,
+      analogy: `It is like a commercial kitchen's recipe system. The recipe (PySpark code) is tested in the test kitchen with small portions (unit tests), written down in the official recipe book (Git + bundle), cooked once in a rehearsal (test workspace), and only then added to the restaurant menu (prod). Nobody improvises new recipes at the customer's table.`,
+      code: [
+        {
+          title: 'Unit-testing a PySpark transformation with pytest (Spark 3.5)',
+          lang: 'python',
+          code: `# src/building_energy/transforms.py
+from pyspark.sql import DataFrame, functions as F
+
+def hourly_energy(readings: DataFrame) -> DataFrame:
+    """kWh per site/building/hour from raw readings(site_id, building_id, device_id, metric, value, ts)."""
+    return (readings
+            .filter((F.col("metric") == "energy_kwh") & (F.col("value") >= 0))
+            .dropDuplicates(["device_id", "metric", "ts"])          # QoS 1 redeliveries
+            .groupBy("site_id", "building_id", F.date_trunc("hour", "ts").alias("hour"))
+            .agg(F.round(F.sum("value"), 3).alias("kwh")))
+
+# tests/test_transforms.py
+from datetime import datetime
+import pytest
+from pyspark.sql import SparkSession
+from pyspark.testing import assertDataFrameEqual
+from building_energy.transforms import hourly_energy
+
+@pytest.fixture(scope="session")
+def spark():
+    return (SparkSession.builder.master("local[1]").appName("unit-tests")
+            .config("spark.sql.shuffle.partitions", "1")
+            .config("spark.sql.session.timeZone", "UTC")
+            .getOrCreate())
+
+def test_hourly_energy_dedups_and_drops_negatives(spark):
+    cols = ["site_id", "building_id", "device_id", "metric", "value", "ts"]
+    raw = spark.createDataFrame([
+        ("SE01", "B1", "EM-1", "energy_kwh", 1.5, datetime(2025, 1, 1, 10, 5)),
+        ("SE01", "B1", "EM-1", "energy_kwh", 1.5, datetime(2025, 1, 1, 10, 5)),   # duplicate
+        ("SE01", "B1", "EM-2", "energy_kwh", 2.0, datetime(2025, 1, 1, 10, 40)),
+        ("SE01", "B1", "EM-2", "energy_kwh", -9.0, datetime(2025, 1, 1, 10, 41)), # bad reading
+        ("SE01", "B1", "T-1", "temp_c", 21.0, datetime(2025, 1, 1, 10, 7)),       # other metric
+    ], cols)
+
+    expected = spark.createDataFrame(
+        [("SE01", "B1", datetime(2025, 1, 1, 10, 0), 3.5)],
+        ["site_id", "building_id", "hour", "kwh"])
+
+    assertDataFrameEqual(hourly_energy(raw), expected)   # ignores row order by default`,
+        },
+        {
+          title: 'databricks.yml — one bundle, three targets',
+          lang: 'yaml',
+          code: `bundle:
+  name: building-energy
+
+variables:
+  catalog:
+    description: Unity Catalog catalog for this environment
+    default: buildings_dev
+
+artifacts:
+  wheel:
+    type: whl
+    build: python -m build --wheel      # produces dist/*.whl
+    path: .
+
+resources:
+  jobs:
+    energy_hourly:
+      name: energy-hourly-\${bundle.target}
+      schedule:
+        quartz_cron_expression: "0 5 * * * ?"   # every hour at :05
+        timezone_id: UTC
+      job_clusters:
+        - job_cluster_key: main
+          new_cluster:
+            spark_version: 15.4.x-scala2.12       # LTS runtime with Spark 3.5
+            node_type_id: Standard_D4ds_v5
+            num_workers: 2
+            data_security_mode: SINGLE_USER     # Unity Catalog access mode
+      tasks:
+        - task_key: hourly_energy
+          job_cluster_key: main
+          python_wheel_task:
+            package_name: building_energy
+            entry_point: hourly
+            parameters: ["--catalog", "\${var.catalog}"]
+          libraries:
+            - whl: ./dist/*.whl
+
+targets:
+  dev:
+    mode: development          # prefixes names with your user, pauses schedules
+    default: true
+    workspace: { host: https://adb-1111111111111111.11.azuredatabricks.net }
+  test:
+    workspace: { host: https://adb-2222222222222222.12.azuredatabricks.net }
+    variables: { catalog: buildings_test }
+  prod:
+    mode: production
+    workspace: { host: https://adb-3333333333333333.13.azuredatabricks.net }
+    variables: { catalog: buildings_prod }
+    run_as:
+      service_principal_name: 9f0e1d2c-0000-0000-0000-abcdefabcdef   # SP application id`,
+        },
+        {
+          title: 'GitHub Actions: test → deploy test → (approval) → deploy prod',
+          lang: 'yaml',
+          code: `name: building-energy
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { id-token: write, contents: read }
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11', cache: pip }   # match the Databricks runtime's Python
+      - uses: actions/setup-java@v4                    # local Spark needs a JVM
+        with: { distribution: temurin, java-version: '17' }
+      - run: pip install -e ".[test]" && pytest -q
+
+  deploy-test:
+    if: github.ref == 'refs/heads/main'
+    needs: unit
+    runs-on: ubuntu-latest
+    environment: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: databricks/setup-cli@main
+      - uses: azure/login@v2                           # OIDC, no tokens stored
+        with:
+          client-id: \${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: \${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - run: |
+          databricks bundle validate -t test
+          databricks bundle deploy -t test
+          databricks bundle run -t test energy_hourly      # integration run on sample data
+        env: { DATABRICKS_AUTH_TYPE: azure-cli }
+
+  deploy-prod:
+    needs: deploy-test
+    runs-on: ubuntu-latest
+    environment: production                            # required reviewers
+    steps:
+      - uses: actions/checkout@v4
+      - uses: databricks/setup-cli@main
+      - uses: azure/login@v2
+        with:
+          client-id: \${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: \${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - run: databricks bundle deploy -t prod
+        env: { DATABRICKS_AUTH_TYPE: azure-cli }`,
+        },
+        {
+          title: 'A versioned, idempotent Delta schema migration',
+          lang: 'sql',
+          code: `-- migrations/V012__add_co2_ppm_to_readings_silver.sql
+-- Expand step: additive and safe for the running job version.
+ALTER TABLE \${catalog}.silver.readings ADD COLUMNS (co2_ppm DOUBLE COMMENT 'CO2 in ppm, null before 2025-06');
+
+-- Record that this migration ran (the migration runner skips already-applied versions)
+INSERT INTO \${catalog}.ops.schema_migrations VALUES ('V012', current_timestamp());`,
+        },
+      ],
+      output: `The unit test builds five raw rows: a duplicate, a negative value and a temperature reading. \`hourly_energy\` drops the duplicate (dedup on device/metric/ts), the negative value and the non-energy metric, and sums 1.5 + 2.0 = 3.5 kWh for hour 10:00 — matching \`expected\`. The test runs on a laptop or CI runner with Java, no cluster needed.
+
+\`databricks bundle deploy -t test\` builds the wheel, uploads it, and creates/updates the job \`energy-hourly-test\` in the test workspace using catalog \`buildings_test\`; \`bundle run\` executes it as an integration test. After a reviewer approves the \`production\` environment, the same commit is deployed to prod, running as the service principal with catalog \`buildings_prod\`. In dev mode, each developer's copy is prefixed with their name and its schedule is paused. The migration file is plain, ordered and recorded, so every environment gets the same schema changes in the same order (the \`\${catalog}\` placeholder is filled in by the migration runner).`,
+      questions: [
+        {
+          q: 'How do you do CI/CD for Databricks?',
+          a: 'Keep logic in Python modules in Git, unit-test with local PySpark in CI, package a wheel, define jobs/pipelines in a Databricks Asset Bundle with dev/test/prod targets, deploy with the Databricks CLI from the pipeline using a service principal via OIDC, run an integration job in test, and gate prod with an approval.',
+        },
+        {
+          q: 'How do you unit-test PySpark code?',
+          a: 'Write transformations as pure functions DataFrame → DataFrame, create a local SparkSession fixture (local[1], few shuffle partitions, UTC timezone), build tiny input DataFrames with edge cases, and compare with `assertDataFrameEqual` (Spark 3.5+) or chispa.',
+        },
+        {
+          q: 'How do you promote from dev to prod safely?',
+          a: 'Same Git commit and artifact for every environment, environment differences only as bundle variables (catalog, workspace, schedules), separate workspaces or catalogs, automated tests in test, approval gate, prod runs as a service principal, and no manual edits in prod workspaces.',
+        },
+        {
+          q: 'How do you handle schema changes in Delta tables?',
+          a: 'As versioned migrations run by the pipeline: additive changes first (ADD COLUMNS), backfill as a separate job, switch readers, remove old columns later (needs column mapping). Avoid uncontrolled `mergeSchema` in prod writes; keep time travel as the rollback safety net.',
+        },
+      ],
+      spoken: `"I treat data code like any service. Transformations are pure Python functions in a package, unit-tested with a local SparkSession and assertDataFrameEqual — duplicates, negatives, time zones. CI builds a wheel, and a Databricks Asset Bundle describes the jobs, clusters and schedules with dev, test and prod targets; only variables like the Unity Catalog catalog differ. The pipeline authenticates with OIDC, deploys to test and runs an integration job, then after approval deploys the same commit to prod, running as a service principal. Schema changes are versioned migrations using expand and contract."`,
+      mistakes: [
+        'Logic only in notebooks with hard-coded catalog names — impossible to unit-test or promote.',
+        'Deploying with a personal access token of one engineer; when they leave, prod breaks (and it is a security risk).',
+        'Letting `mergeSchema` silently add columns in prod when a device firmware sends a new field.',
+        'Running local tests with a different Python/Spark version from the Databricks runtime — tests pass, prod fails.',
+        'Follow-up trap: "Bundles vs Terraform for Databricks?" Both work. Common split: Terraform for workspaces, Unity Catalog metastores, catalogs, external locations and permissions (platform); Asset Bundles for jobs and pipelines owned by data teams (application).',
+      ],
+      takeaway: 'Tested Python package + Asset Bundle with targets + OIDC-authenticated CI + versioned migrations = data pipelines you can promote like software.',
+    },
+    {
+      id: 'terraform-in-ci-and-alternatives',
+      title: 'Terraform in CI (Plan on PR, Apply on Merge), tflint/checkov, and Bicep, Pulumi, OpenTofu',
+      level: 'advanced',
+      priority: 'must',
+      frequency: 'common',
+      summary: 'PRs run fmt, validate, tflint, checkov and terraform plan, posting the plan for review; merges apply the saved plan with an approval and OIDC identity. Know the alternatives: Bicep/ARM (Azure-only), Pulumi (real programming languages), OpenTofu (open-source Terraform fork).',
+      what: `Nobody should run \`terraform apply\` from a laptop against production. The standard flow:
+
+**On every pull request:**
+1. \`terraform fmt -check\` — formatting.
+2. \`terraform init\` + \`terraform validate\` — syntax and types.
+3. **tflint** — a linter: provider-specific mistakes (invalid VM size, deprecated arguments), naming rules.
+4. **checkov** (or Trivy config scanning, which absorbed tfsec) — security/compliance scan: "storage account allows public access", "Key Vault without purge protection".
+5. \`terraform plan -out=tfplan\` — post the readable plan as a **PR comment** so reviewers see exactly what will change.
+
+**On merge to main:** apply **the reviewed plan** (or re-plan and compare), behind an **environment approval** for prod, authenticated with **OIDC**, with concurrency so only one apply runs at a time.
+
+**Alternatives you should be able to compare:**
+- **ARM templates / Bicep** — Azure's native IaC. ARM is verbose JSON; **Bicep** is a cleaner language that compiles to ARM. No state file (Azure itself is the state), day-one support for new Azure features, Azure-only. \`what-if\` is Bicep's "plan". Deployment stacks add managed cleanup.
+- **Pulumi** — IaC in **real programming languages** (Python, TypeScript, Go, C#): loops, functions, tests in your normal language. Has state like Terraform. Good for teams that prefer code over HCL.
+- **OpenTofu** — an open-source **fork of Terraform** under the Linux Foundation, created after HashiCorp changed Terraform's license from MPL to the Business Source License (BSL) in August 2023. Mostly drop-in compatible (\`tofu init/plan/apply\`), and has added features of its own (e.g. client-side state encryption). HashiCorp itself was acquired by IBM (completed 2025).
+- Cloud-specific: AWS CloudFormation/CDK, Google Cloud Infrastructure Manager (runs Terraform).
+
+#### Deeper version
+- **Policy as code:** OPA/Conftest or Sentinel (HCP Terraform) evaluate the **plan JSON** (\`terraform show -json tfplan\`) — e.g. "no public IPs in prod", "all resources tagged with cost_center".
+- **Plan staleness:** if main moved between plan and apply, the saved plan is rejected ("Saved plan is stale") — re-plan. Some teams re-plan on merge and require the same resource changes.
+- **Speed and safety:** split states so a PR only plans the stacks it touches (path filters); limit \`-parallelism\` for rate-limited APIs; use \`-lock-timeout\`.
+- **Read vs write identities:** the PR plan job uses a **read-only** identity (plans only need read access to most resources); the apply job uses a write identity bound to the protected environment. This stops a malicious PR from changing infrastructure through the plan step (\`external\` data sources and provisioners can execute code during plan — another reason to restrict who can open PRs that run with credentials).
+- **Cost in PRs:** **Infracost** comments the monthly cost difference of the plan.
+- **Orchestrators:** Atlantis (plan/apply via PR comments), HCP Terraform, Spacelift, env0, Terramate.
+- **Version honesty:** Terraform's license is BSL 1.1 for versions after 1.5.x; OpenTofu and Terraform are diverging slowly — check feature compatibility before switching.`,
+      why: `Infrastructure changes are the riskiest changes (a wrong plan can delete a data lake). Plans on PRs make infra changes reviewable like code; automated linting and security scanning catch public storage or open firewall rules before they exist; applying only from CI with OIDC means no engineer needs standing write access to prod. IKEA is multi-cloud (Azure and GCP mentioned), so knowing Bicep/Pulumi/OpenTofu trade-offs is a plus.`,
+      analogy: `It is like a building permit process. The PR is the permit application with drawings (the plan). tflint is the clerk checking the forms are filled in correctly; checkov is the fire-safety inspector; reviewers are the city planners. Only after the permit is stamped (approval) does the licensed builder (the CI identity) start work — not any random person with a shovel.`,
+      code: [
+        {
+          title: 'GitHub Actions: plan on PR with checks and a PR comment, apply on merge',
+          lang: 'yaml',
+          code: `name: terraform-prod
+on:
+  pull_request:
+    paths: ['terraform/envs/prod/**', 'terraform/modules/**']
+  push:
+    branches: [main]
+    paths: ['terraform/envs/prod/**', 'terraform/modules/**']
+
+permissions: { id-token: write, contents: read, pull-requests: write }
+concurrency: { group: tf-prod, cancel-in-progress: false }
+
+defaults:
+  run: { working-directory: terraform/envs/prod }
+
+env:
+  ARM_USE_OIDC: "true"                       # azurerm provider + backend use OIDC
+  ARM_CLIENT_ID: \${{ vars.AZURE_CLIENT_ID }}
+  ARM_TENANT_ID: \${{ vars.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: \${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+jobs:
+  plan:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    environment: prod-plan                   # identity with READ access only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: 1.9.8 }
+      - run: terraform fmt -check -recursive
+      - run: terraform init -input=false
+      - run: terraform validate
+      - uses: terraform-linters/setup-tflint@v4
+      - run: tflint --init && tflint --recursive
+      - run: pip install checkov && checkov -d . --framework terraform --quiet
+      - run: terraform plan -input=false -out=tfplan -lock-timeout=5m
+      - run: terraform show -no-color tfplan > plan.txt
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const plan = require('fs').readFileSync('terraform/envs/prod/plan.txt', 'utf8');
+            await github.rest.issues.createComment({
+              ...context.repo, issue_number: context.issue.number,
+              body: '### Terraform plan (prod)\\n\\n\`\`\`\\n' + plan.slice(0, 60000) + '\\n\`\`\`'
+            });
+
+  apply:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: production                  # required reviewers + WRITE identity
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: 1.9.8 }
+      - run: terraform init -input=false
+      - run: terraform plan -input=false -out=tfplan
+      - run: terraform apply -input=false tfplan`,
+        },
+        {
+          title: 'The same storage account in Bicep and in Pulumi (Python)',
+          lang: 'text',
+          code: `// ---------- Bicep (main.bicep) ----------
+param env string
+param location string = resourceGroup().location
+
+resource lake 'Microsoft.Storage/storageAccounts@2023-05-01' = {
+  name: 'bldg\${env}lake'
+  location: location
+  sku: { name: env == 'prod' ? 'Standard_ZRS' : 'Standard_LRS' }
+  kind: 'StorageV2'
+  properties: {
+    isHnsEnabled: true
+    minimumTlsVersion: 'TLS1_2'
+    allowBlobPublicAccess: false
+  }
+}
+output lakeId string = lake.id
+// az deployment group what-if -g rg-buildings-dev -f main.bicep -p env=dev   (the "plan")
+// az deployment group create  -g rg-buildings-dev -f main.bicep -p env=dev
+
+# ---------- Pulumi (__main__.py) ----------
+# import pulumi
+# from pulumi_azure_native import storage
+# env = pulumi.get_stack()                       # "dev" / "prod" stacks ~ environments
+# lake = storage.StorageAccount("lake",
+#     resource_group_name=f"rg-buildings-{env}",
+#     sku=storage.SkuArgs(name="Standard_ZRS" if env == "prod" else "Standard_LRS"),
+#     kind="StorageV2", is_hns_enabled=True, minimum_tls_version="TLS1_2",
+#     allow_blob_public_access=False)
+# pulumi.export("lake_id", lake.id)
+# pulumi preview   (the "plan")      pulumi up   (the "apply")`,
+        },
+      ],
+      output: `On a PR that touches prod Terraform, the plan job (using a read-only identity) fails fast on formatting, validation, tflint or checkov findings; otherwise it plans and comments the full plan on the PR, so reviewers see "1 to add, 0 to change, 0 to destroy" and the details. After merge, the apply job waits for a reviewer on the \`production\` environment, authenticates with OIDC via the \`ARM_USE_OIDC\` settings, plans again and applies that saved plan. The \`concurrency\` group guarantees only one prod Terraform run at a time.
+
+The Bicep file creates the same ADLS Gen2 account with no state file (\`what-if\` previews changes against Azure directly). The Pulumi version is ordinary Python, using stacks for environments and \`preview\`/\`up\` instead of plan/apply.`,
+      questions: [
+        {
+          q: 'Describe a Terraform CI/CD pipeline.',
+          a: 'On PR: fmt -check, init, validate, tflint, checkov/trivy, plan with a read-only identity, post the plan (and Infracost) as a PR comment, optional policy checks on the plan JSON. On merge: approval on the prod environment, OIDC write identity, apply the saved/re-checked plan, with state locking and a concurrency group.',
+        },
+        {
+          q: 'Terraform vs Bicep?',
+          a: 'Terraform is multi-cloud with a state file and a huge provider ecosystem (Azure, GCP, Databricks, Kubernetes…). Bicep is Azure-only, no state file, immediate support for new Azure features, and what-if for previews. Multi-cloud or Databricks/K8s together → Terraform; pure Azure shops often like Bicep.',
+        },
+        {
+          q: 'What is OpenTofu and why does it exist?',
+          a: 'An open-source fork of Terraform maintained under the Linux Foundation, created after HashiCorp moved Terraform to the BSL license in 2023. It is largely compatible (same HCL, providers and state format for now) and adds some features like state encryption.',
+        },
+        {
+          q: 'Why separate plan and apply identities?',
+          a: 'The plan runs on unmerged PR code, so it should only have read access. The apply runs on reviewed, merged code behind an approval with write access. This limits what a malicious or mistaken PR can do.',
+        },
+      ],
+      spoken: `"Terraform only runs from CI. On every pull request the pipeline runs fmt, validate, tflint and checkov, then a plan with a read-only OIDC identity, and posts the plan and the Infracost diff as a PR comment so reviewers see exactly what changes. On merge, the apply job sits behind a production environment approval, uses a separate write identity, and applies the reviewed plan with state locking and a concurrency group. As alternatives I'd mention Bicep for Azure-only shops, Pulumi for real programming languages, and OpenTofu, the open-source fork after Terraform's 2023 license change."`,
+      mistakes: [
+        'Running apply from laptops "just this once". It skips review, scanning and audit — and needs humans with standing prod write access.',
+        'Giving the PR plan job the same powerful identity as apply.',
+        'Not reading the plan comment because it is long. Look for destroys and replacements first.',
+        'Follow-up trap: "Is checkov a replacement for reviewing the plan?" No. It checks configuration against known rules; it does not know your intent. A reviewer still checks what changes and why.',
+      ],
+      takeaway: 'Lint, scan and plan on PR with a read-only identity; approve and apply from CI with OIDC; know Bicep, Pulumi and OpenTofu trade-offs.',
+    },
+    {
+      id: 'gitops-argocd-flux',
+      title: 'GitOps with Argo CD and Flux',
+      level: 'advanced',
+      priority: 'good',
+      frequency: 'common',
+      summary: 'GitOps: the desired state of every cluster lives in Git, and an agent inside the cluster (Argo CD or Flux) continuously pulls and applies it, reverting drift; CI builds images, Git commits deploy them.',
+      what: `In "push" CI/CD, the pipeline runs \`kubectl apply\` or \`helm upgrade\` against the cluster. In **GitOps**:
+
+1. A Git repository holds the **desired state** of the cluster(s): Helm charts or Kustomize YAML, with image tags and values per environment.
+2. An **agent running inside the cluster** — **Argo CD** or **Flux** (both CNCF graduated projects) — watches that repo and **pulls** changes, applying them automatically.
+3. It also continuously compares the live cluster with Git and **reverts drift** (someone ran \`kubectl edit\` → it is changed back).
+
+A deploy is now **a Git commit** (usually a PR that bumps an image tag). A rollback is **\`git revert\`**. The audit trail is the Git history.
+
+Principles (OpenGitOps): declarative, versioned and immutable, **pulled** automatically, **continuously reconciled**.
+
+#### Deeper version
+- **Argo CD:** \`Application\` objects (repo, path, target revision, destination cluster/namespace), \`syncPolicy.automated\` with \`prune\` (delete what was removed from Git) and \`selfHeal\` (revert drift), a strong web UI, \`ApplicationSet\` to generate apps for many clusters/sites from one template, sync waves and hooks for ordering.
+- **Flux:** a set of controllers: \`GitRepository\`/\`OCIRepository\` (source), \`Kustomization\` and \`HelmRelease\` (apply), image automation controllers (update tags in Git when a new image appears), notifications. CLI-first; used by Azure Arc's GitOps extension (Flux v2) and available on GKE fleets.
+- **CI vs CD split:** CI (GitHub Actions) tests, builds and pushes the image, then opens a PR (or commits) to the config repo bumping the tag. CD is the agent. CI no longer needs cluster credentials — a big security win.
+- **Repo layout:** separate **app repos** and a **config/environments repo** (\`apps/occupancy-api/overlays/{dev,prod}\`), or folders per cluster.
+- **Secrets:** Git must not hold plain secrets → SOPS (Flux decrypts natively; Argo CD via plugins) or External Secrets Operator.
+- **Fleet/edge:** for hundreds of store edge clusters (K3s), a pull model is ideal: each cluster pulls from Git when it is online — no inbound connection from the cloud to the store network needed.
+- **Limits:** GitOps covers Kubernetes state well; cloud infrastructure still needs Terraform (or Crossplane/Azure Service Operator to manage cloud resources as K8s objects).`,
+      why: `With many environments and possibly hundreds of edge clusters, "who deployed what where?" must have one answer: Git. GitOps gives automatic drift correction, easy rollbacks, a full audit trail for compliance, and removes the need for CI systems to hold powerful cluster credentials — and it works naturally for clusters behind store firewalls that can only make outbound connections.`,
+      analogy: `GitOps is like a thermostat. You set the desired temperature (Git). The thermostat (Argo CD/Flux) constantly measures the room (cluster) and switches heating on or off to match. If someone opens a window (manual change), the thermostat corrects it. You never adjust the radiator by hand — you change the setting.`,
+      code: [
+        {
+          title: 'Argo CD Application with auto-sync, prune and self-heal',
+          lang: 'yaml',
+          code: `apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: occupancy-api-prod
+  namespace: argocd
+spec:
+  project: buildings
+  source:
+    repoURL: https://github.com/ingka-buildings/k8s-config.git
+    targetRevision: main
+    path: apps/occupancy-api/overlays/prod      # Kustomize overlay with the prod image tag
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: buildings
+  syncPolicy:
+    automated:
+      prune: true        # delete resources removed from Git
+      selfHeal: true     # revert manual changes in the cluster
+    syncOptions: [CreateNamespace=true]`,
+        },
+        {
+          title: 'Flux: watch a repo and apply a path every few minutes',
+          lang: 'yaml',
+          code: `apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata: { name: k8s-config, namespace: flux-system }
+spec:
+  interval: 1m
+  url: https://github.com/ingka-buildings/k8s-config
+  ref: { branch: main }
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: { name: edge-store-apps, namespace: flux-system }
+spec:
+  interval: 10m
+  sourceRef: { kind: GitRepository, name: k8s-config }
+  path: ./clusters/edge-stores
+  prune: true
+  decryption: { provider: sops }    # SOPS-encrypted secrets decrypted in-cluster`,
+        },
+        {
+          title: 'CI step that "deploys" by committing the new tag to the config repo',
+          lang: 'bash',
+          code: `# runs after the image 9b7e0d2 is built, scanned and pushed
+git clone https://x-access-token:$CONFIG_REPO_TOKEN@github.com/ingka-buildings/k8s-config.git
+cd k8s-config/apps/occupancy-api/overlays/dev
+kustomize edit set image occupancy-api=acrbuildings.azurecr.io/occupancy-api:9b7e0d2
+git commit -am "occupancy-api: dev -> 9b7e0d2"
+git push            # dev auto-syncs; prod is promoted by a reviewed PR to overlays/prod`,
+        },
+      ],
+      output: `Argo CD checks the \`overlays/prod\` path on \`main\`; when the image tag changes in Git it syncs the Deployment, so Kubernetes performs a rolling update. If someone runs \`kubectl scale\` or edits the Deployment by hand, \`selfHeal\` puts it back to what Git says; if a manifest is removed from Git, \`prune\` deletes it from the cluster.
+
+Flux on each edge store cluster pulls the config repo every minute and applies \`clusters/edge-stores\` every 10 minutes, decrypting SOPS secrets inside the cluster. The CI step shows the hand-off: CI never talks to a cluster; it only commits a new tag, and the agents do the rest. Rolling back prod = reverting that commit.`,
+      questions: [
+        {
+          q: 'What is GitOps?',
+          a: 'An operating model where Git holds the declarative desired state of the system, and an agent in the cluster continuously pulls and reconciles it, reverting drift. Deploys and rollbacks are Git commits and reverts.',
+        },
+        {
+          q: 'Push-based CI/CD vs pull-based GitOps?',
+          a: 'Push: the CI pipeline has cluster credentials and applies changes; drift is not corrected. Pull: an in-cluster agent pulls from Git, CI needs no cluster credentials, drift is continuously corrected, and it works for clusters behind firewalls.',
+        },
+        {
+          q: 'Argo CD vs Flux?',
+          a: 'Both are CNCF graduated GitOps controllers. Argo CD has a rich UI, Application/ApplicationSet model and is popular for app teams. Flux is a modular set of controllers, CLI-first, with built-in SOPS and image automation, and powers Azure Arc GitOps. Either is a good choice.',
+        },
+        {
+          q: 'How do you handle secrets with GitOps?',
+          a: 'Never commit plain secrets. Use External Secrets Operator to pull from Key Vault/Secret Manager, or encrypt with SOPS/Sealed Secrets so only the cluster can decrypt.',
+        },
+      ],
+      spoken: `"With GitOps, Git is the source of truth for what runs in each cluster, and an in-cluster agent — Argo CD or Flux — pulls it and keeps reconciling, so manual drift gets reverted. CI only builds, scans and pushes the image, then commits the new tag to a config repo; it never needs cluster credentials. Promotion to prod is a reviewed PR, rollback is a git revert. It's especially good for fleets of edge clusters in stores, because each cluster only needs outbound access to pull. Secrets come from External Secrets or SOPS, never plain text in Git."`,
+      mistakes: [
+        'Keeping `kubectl apply` in CI as well as GitOps — two sources of truth fighting each other.',
+        'Plain Kubernetes Secrets in the config repo.',
+        'Auto-sync with prune on a misconfigured path — deleting everything that "is not in Git". Start with manual sync, review, then automate.',
+        'Follow-up trap: "Does GitOps replace Terraform?" Not by itself. GitOps manages Kubernetes resources; cloud infrastructure (networks, clusters, Databricks) is still Terraform, unless you use Crossplane or Azure Service Operator.',
+      ],
+      takeaway: 'Git is the desired state, an in-cluster agent pulls and reconciles it; deploy = commit, rollback = revert, no cluster credentials in CI.',
+    },
+    {
+      id: 'pipeline-security-supply-chain',
+      title: 'Security in Pipelines: SAST, Dependency Scanning, SBOM, Signing and Least-Privilege Deploy Identities',
+      level: 'advanced',
+      priority: 'must',
+      frequency: 'common',
+      summary: 'Shift security left: scan your code (SAST), dependencies (SCA), secrets, images and IaC in every PR; produce an SBOM and signed provenance for every artifact; and deploy with narrowly scoped, short-lived identities.',
+      what: `**DevSecOps** means security checks are automated inside the pipeline, not a yearly audit. The main checks:
+
+- **SAST — Static Application Security Testing:** reads your source code for dangerous patterns (SQL injection, hard-coded passwords, unsafe deserialisation). Tools: **CodeQL** (GitHub), **Semgrep**, **Bandit** (Python), SonarQube.
+- **SCA — Software Composition Analysis / dependency scanning:** checks your libraries (requirements.txt, package-lock.json) against known vulnerabilities (CVEs). Tools: **Dependabot**, **pip-audit**, Snyk, OSV-Scanner, Renovate for updates.
+- **Secret scanning:** gitleaks, GitHub secret scanning with push protection.
+- **Container image scanning:** Trivy, Grype, Defender for Containers.
+- **IaC scanning:** checkov, Trivy config, tflint.
+- **DAST — Dynamic testing:** attacks the running app in a test environment (OWASP ZAP).
+- **SBOM — Software Bill of Materials:** a machine-readable list of every component and version inside your artifact (formats **SPDX** and **CycloneDX**). When the next "log4shell" happens, you can answer "are we affected?" in minutes. Tools: **Syft**, Trivy, docker buildx \`--sbom\`.
+- **Signing and provenance:** sign images (**cosign**/Sigstore, Notation) and attach **provenance** (who built it, from which commit, with which workflow — the **SLSA** framework). The cluster only admits signed images from your pipeline.
+- **Least-privilege deploy identities:** each pipeline/environment has its own identity (OIDC), scoped to exactly the resource group/project/namespace it deploys, short-lived, with no human sharing it.
+
+#### Deeper version
+- **Supply-chain attacks** target the pipeline itself: malicious packages (typosquatting \`reqeusts\`), compromised GitHub Actions, poisoned base images, stolen CI tokens. Defences: pin actions by SHA, use a private package mirror/proxy (Azure Artifacts, Artifact Registry remote repos), hash-pinned lock files (\`pip install --require-hashes\`), minimal GITHUB_TOKEN permissions, ephemeral runners.
+- **Gating policy:** block merges on new HIGH/CRITICAL findings, but do not block on old backlog (baseline it and burn down) — otherwise teams disable the scanner.
+- **Admission control in Kubernetes:** Kyverno or OPA Gatekeeper / Azure Policy for AKS — require signed images from approved registries, non-root, resource limits, no privileged pods.
+- **Separation of duties:** the person who writes code cannot approve their own PR or prod deploy; pipeline definitions are CODEOWNERS-protected.
+- **Regulation:** the EU **Cyber Resilience Act** and US federal requirements push SBOMs and vulnerability handling — relevant for a European company like IKEA (check current timelines).
+- **OT/IoT angle:** building management systems are operational technology; a compromised deploy pipeline that reaches gateways could affect physical systems, so edge deployments deserve the strictest controls (signed artifacts verified on-device, ring rollouts).`,
+      why: `The pipeline has the keys to production. If an attacker can change what the pipeline builds or deploys, every other control is bypassed. Automated scanning catches known issues cheaply and early, SBOMs make incident response fast, and least-privilege identities limit damage if anything is compromised. The JD lists security, IAM and secrets explicitly.`,
+      analogy: `Think of a food factory. SAST checks the recipe for dangerous steps; dependency scanning checks every supplier's ingredients against recall lists; the SBOM is the ingredients label on the box; signing is the tamper-proof seal; least-privilege identities mean the delivery driver can only open the loading dock, not the vault.`,
+      code: [
+        {
+          title: 'Security jobs in a GitHub Actions pipeline',
+          lang: 'yaml',
+          code: `name: security
+on:
+  pull_request:
+  push: { branches: [main] }
+permissions: { contents: read }
+
+jobs:
+  sast:
+    runs-on: ubuntu-latest
+    permissions: { contents: read, security-events: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v3
+        with: { languages: python }
+      - uses: github/codeql-action/analyze@v3      # results appear in the Security tab
+      - run: pip install bandit && bandit -r src -ll  # Python-specific SAST, medium+ severity
+
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install pip-audit && pip-audit -r requirements.txt --strict
+
+  image-sbom-sign:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions: { contents: read, id-token: write, packages: write, attestations: write }
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t ghcr.io/ingka-buildings/occupancy-api:\${{ github.sha }} .
+      - run: |
+          curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b /usr/local/bin
+          syft ghcr.io/ingka-buildings/occupancy-api:\${{ github.sha }} -o cyclonedx-json > sbom.cdx.json
+      - run: trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 ghcr.io/ingka-buildings/occupancy-api:\${{ github.sha }}
+      # then: docker push, cosign sign (keyless via OIDC) and attach sbom/provenance attestations`,
+        },
+        {
+          title: 'Kyverno policy: only signed images from our registry may run',
+          lang: 'yaml',
+          code: `apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata: { name: verify-buildings-images }
+spec:
+  validationFailureAction: Enforce
+  rules:
+    - name: require-signature
+      match:
+        any:
+          - resources: { kinds: [Pod], namespaces: [buildings, ingestion] }
+      verifyImages:
+        - imageReferences: ["ghcr.io/ingka-buildings/*"]
+          attestors:
+            - entries:
+                - keyless:
+                    issuer: https://token.actions.githubusercontent.com
+                    subject: "https://github.com/ingka-buildings/*/.github/workflows/*@refs/heads/main"`,
+        },
+      ],
+      output: `On every PR, CodeQL and Bandit scan the Python code (findings show in GitHub's Security tab and as PR annotations), and pip-audit fails the build if a dependency has a known vulnerability. On main, the image is built, an SBOM in CycloneDX format lists every OS package and Python library inside it, and Trivy blocks fixable HIGH/CRITICAL CVEs. After pushing, the image is signed keylessly with the workflow's OIDC identity.
+
+In the cluster, Kyverno rejects any pod in \`buildings\` or \`ingestion\` whose image is not signed by a workflow running on \`main\` in your organisation — so even someone with \`kubectl\` access cannot run an unofficial image there.`,
+      questions: [
+        {
+          q: 'SAST vs DAST vs SCA?',
+          a: 'SAST analyses source code without running it. DAST attacks the running application from outside. SCA checks third-party dependencies for known vulnerabilities and license issues. A mature pipeline uses all three plus secret, image and IaC scanning.',
+        },
+        {
+          q: 'What is an SBOM and why does it matter?',
+          a: 'A Software Bill of Materials: a machine-readable inventory of all components and versions in an artifact (SPDX or CycloneDX). When a new CVE drops, you can query SBOMs to find affected services in minutes; regulators and customers increasingly require them.',
+        },
+        {
+          q: 'How do you protect the CI/CD pipeline itself?',
+          a: 'OIDC short-lived credentials, least-privilege tokens, protected branches and CODEOWNERS on pipeline files, actions pinned by SHA, ephemeral runners, private package proxies with hash-pinned lock files, signed artifacts with provenance, and admission policies that only accept those artifacts.',
+        },
+        {
+          q: 'What does a least-privilege deploy identity look like?',
+          a: 'One identity per pipeline and environment, federated via OIDC to a specific repo + protected environment, with a role only on the resources it deploys (e.g. AcrPush on one registry, Contributor on one resource group, edit on one namespace), no secrets, short-lived tokens, and audited.',
+        },
+      ],
+      spoken: `"Security is built into the pipeline. Every PR runs SAST — CodeQL or Semgrep plus Bandit for Python — dependency scanning with pip-audit or Dependabot, secret scanning, and checkov on Terraform. Images are scanned with Trivy, get a CycloneDX SBOM with Syft, and are signed with cosign plus build provenance, and the cluster's admission policy only runs signed images from our pipeline. The pipeline itself is hardened: actions pinned by SHA, minimal token permissions, and per-environment OIDC identities with only the roles they need."`,
+      mistakes: [
+        'Turning on every scanner in blocking mode on day one — 2,000 old findings, teams disable it. Baseline, block only new HIGH/CRITICAL, burn down the rest.',
+        'Generating SBOMs but never storing or querying them.',
+        'One all-powerful service principal used by every pipeline in the company.',
+        'Follow-up trap: "What is SLSA?" Supply-chain Levels for Software Artifacts — a framework of levels for build integrity, e.g. provenance generated by a hardened, isolated build platform so you can prove an artifact came from a specific commit and workflow.',
+      ],
+      takeaway: 'Scan code, dependencies, secrets, images and IaC on every PR; ship SBOMs and signatures; deploy with narrowly scoped short-lived identities.',
+    },
+    {
+      id: 'managed-k8s-and-edge',
+      title: 'Managed Kubernetes (AKS, GKE, EKS) and Kubernetes at the Edge (K3s, Azure Arc, AKS Edge)',
+      level: 'advanced',
+      priority: 'good',
+      frequency: 'common',
+      summary: 'AKS, GKE and EKS run the control plane for you and integrate cloud identity, networking and registries; at the edge (stores, buildings) lightweight distributions like K3s run on small gateways, managed centrally through Azure Arc, GitOps and fleet tools.',
+      what: `**Managed Kubernetes** = the cloud runs the control plane (API server, etcd, upgrades, high availability); you choose node pools (VM sizes, counts) or let the cloud manage those too.
+
+- **AKS (Azure Kubernetes Service)** — integrates with Entra ID (login and RBAC), **Workload Identity** (pods → Azure resources), ACR, Azure CNI networking, Azure Monitor, Azure Policy, Key Vault CSI driver. **AKS Automatic** is a more hands-off mode.
+- **GKE (Google Kubernetes Engine)** — considered the most "Kubernetes-native" (Google created K8s). **Autopilot** mode: Google manages nodes and you pay per pod resource request. Workload Identity Federation for GKE, Artifact Registry, Cloud Monitoring, fleet management.
+- **EKS (Amazon Elastic Kubernetes Service)** — IAM integration (IRSA / EKS Pod Identity), ECR, Karpenter for node autoscaling, **EKS Auto Mode** for managed nodes.
+
+**Kubernetes at the edge** — running containers **inside the building or store**, on a small industrial PC or gateway next to the BMS and sensors. Why: keep working when the internet link drops (buffer readings), low latency control loops, protocol translation (BACnet/Modbus/OPC UA → MQTT) close to the devices, and reduce data sent to the cloud.
+- **K3s** — a lightweight, CNCF-certified Kubernetes distribution from Rancher/SUSE, a single small binary, runs on ARM and 512 MB–2 GB RAM devices. Also MicroK8s (Canonical), k0s.
+- **Azure:** **Azure Arc-enabled Kubernetes** connects any cluster (K3s included) to Azure for policy, monitoring and GitOps (Flux); **AKS Edge Essentials** is Microsoft's lightweight Kubernetes for Windows IoT devices; **Azure IoT Operations** runs on Arc-enabled clusters and provides an MQTT broker and OPC UA connectors.
+- **Google:** Google Distributed Cloud (connected/air-gapped) for edge; **AWS:** EKS Anywhere, and AWS IoT Greengrass (not Kubernetes) for small devices.
+
+#### Deeper version
+- **Production checklist for a managed cluster:** private API server or authorised IP ranges, Entra ID/IAM-integrated RBAC (no shared admin kubeconfig), workload identity, separate **system and user node pools**, nodes across **3 availability zones**, cluster autoscaler, network policies, auto-upgrade channel with maintenance windows, image pull from private registry via identity, Azure Policy/Gatekeeper/Kyverno, Defender/security posture, Container Insights/managed Prometheus, backups (Velero) for stateful bits.
+- **Upgrades:** Kubernetes releases about 3 minor versions a year, each supported ~14 months upstream; managed clouds support a window of versions. Plan regular upgrades (dev first), check deprecated APIs (\`kubent\`, \`pluto\`), use surge upgrades and PodDisruptionBudgets.
+- **Edge fleet challenges:** hundreds of sites, flaky networks, no on-site IT, physical security, limited hardware. Patterns: **pull-based GitOps** (works behind NAT/firewalls with outbound only), **ring rollouts** by site, local **store-and-forward** buffers (MQTT broker with persistence, or local disk queue) so readings survive WAN outages, remote monitoring of the cluster itself, immutable OS images (e.g. Flatcar, Talos, SUSE Edge) and secure boot, and a plan for replacing a dead device (re-provision from Git in minutes).
+- **When not to use Kubernetes at the edge:** a single-purpose gateway with one container may be simpler with Docker/Podman + systemd or AWS Greengrass/Azure IoT Edge. Kubernetes pays off when there are several workloads per site and you want one consistent operational model with the cloud.
+- **Version honesty:** Azure IoT Edge (module runtime) still exists, but Microsoft's newer direction for industrial edge is Azure IoT Operations on Arc-enabled Kubernetes — check current product status.`,
+      why: `IKEA's real-estate platform covers stores, offices and distribution centres. Cloud services (AKS/GKE) host APIs and stream processing centrally, while each building may need an edge node translating BMS protocols to MQTT and buffering data during outages. Being able to discuss both — and how to manage 400 edge clusters like cattle, not pets — fits the "Cloud, Data & IoT" title exactly.`,
+      analogy: `Managed Kubernetes is renting a fully serviced office: building management (the cloud) handles security guards, lifts and electricity (control plane), you just bring desks and staff (nodes and pods). Edge Kubernetes is a franchise kiosk in each store: small, has to work even if the phone line to head office is down, and gets its instructions and menu updates from head office whenever it can connect.`,
+      code: [
+        {
+          title: 'Create a production-style AKS cluster and a GKE Autopilot cluster',
+          lang: 'bash',
+          code: `# AKS: zones, autoscaler, workload identity, Entra ID RBAC, attached ACR
+az aks create -g rg-buildings-prod -n aks-buildings-prod \\
+  --location westeurope --zones 1 2 3 \\
+  --node-count 3 --enable-cluster-autoscaler --min-count 3 --max-count 10 \\
+  --enable-oidc-issuer --enable-workload-identity \\
+  --enable-aad --enable-azure-rbac \\
+  --network-plugin azure --network-policy cilium --network-dataplane cilium \\
+  --attach-acr acrbuildings \\
+  --auto-upgrade-channel patch
+az aks get-credentials -g rg-buildings-prod -n aks-buildings-prod
+
+# GKE Autopilot: Google manages the nodes, you pay per pod request
+gcloud container clusters create-auto gke-buildings-prod \\
+  --region europe-west1 --release-channel regular
+gcloud container clusters get-credentials gke-buildings-prod --region europe-west1
+
+# (In real life both clusters are created with Terraform, not by hand.)`,
+        },
+        {
+          title: 'K3s on a store gateway, connected to Azure Arc with Flux GitOps',
+          lang: 'bash',
+          code: `# On the edge gateway (x86 or ARM64 Linux)
+curl -sfL https://get.k3s.io | sh -s - --write-kubeconfig-mode 644 --disable traefik
+sudo k3s kubectl get nodes
+
+# Connect it to Azure Arc so it appears in Azure (policy, monitoring, GitOps)
+az connectedk8s connect --name k3s-se-malmo-01 --resource-group rg-buildings-edge \\
+  --tags site=SE-MALMO-01 ring=pilot
+
+# Install Flux and point it at the edge config repo (pull model: outbound only)
+az k8s-configuration flux create -g rg-buildings-edge -c k3s-se-malmo-01 -t connectedClusters \\
+  -n edge-apps --namespace flux-system --scope cluster \\
+  -u https://github.com/ingka-buildings/k8s-config --branch main \\
+  --kustomization name=apps path=./clusters/edge-stores/pilot prune=true`,
+        },
+      ],
+      output: `The AKS command creates a zone-redundant cluster (nodes in zones 1–3) with autoscaling from 3 to 10 nodes, workload identity for pods, Entra ID logins with Azure RBAC for Kubernetes authorisation, Cilium network policies, pull access to ACR via managed identity, and automatic patch upgrades. GKE Autopilot needs far fewer flags because Google manages nodes.
+
+On the gateway, K3s installs as a single service in under a minute. \`az connectedk8s connect\` registers it in Azure as an Arc resource with \`site\` and \`ring\` tags, and the Flux configuration makes it pull \`clusters/edge-stores/pilot\` from Git. The pilot ring gets new versions first; other rings point at other paths and are promoted by PRs.`,
+      questions: [
+        {
+          q: 'Compare AKS, GKE and EKS.',
+          a: 'All run a managed control plane with cloud identity, networking and registry integration. GKE is very mature with Autopilot (per-pod billing, fully managed nodes). AKS integrates tightly with Entra ID, Azure Policy and Arc, with AKS Automatic for a managed experience. EKS integrates with IAM and Karpenter, with Auto Mode. The choice usually follows the company\'s main cloud.',
+        },
+        {
+          q: 'Why run Kubernetes at the edge, and what is K3s?',
+          a: 'To run local workloads — protocol translation, buffering during WAN outages, low-latency logic — with the same deployment model as the cloud. K3s is a lightweight, certified Kubernetes distribution packaged as one small binary, suited to ARM and low-memory devices.',
+        },
+        {
+          q: 'How would you manage 400 edge clusters?',
+          a: 'Provision them identically from code, register them centrally (Azure Arc / fleet management), deploy with pull-based GitOps by ring (pilot → country waves), monitor cluster and data health centrally, buffer data locally for outages, and make devices replaceable by re-provisioning from Git.',
+        },
+        {
+          q: 'What do you check before a Kubernetes version upgrade?',
+          a: 'Removed/deprecated APIs in manifests and charts (pluto/kubent), add-on compatibility, PodDisruptionBudgets, surge settings, upgrade dev/test first, maintenance windows, and a rollback plan (usually a new node pool or cluster, since control-plane downgrades are not supported).',
+        },
+      ],
+      spoken: `"In the cloud I'd use the managed service of our main cloud — AKS or GKE — with nodes across three zones, autoscaling, Entra or IAM-integrated RBAC, workload identity, network policies, a private registry pulled by identity and a regular upgrade cadence. For buildings, an edge node running K3s can translate BACnet or Modbus to MQTT and buffer readings when the WAN drops. I'd register those clusters centrally with Azure Arc or a fleet tool and deploy with pull-based GitOps in rings, pilot store first, so 400 sites are managed like cattle — any dead gateway can be re-provisioned from Git."`,
+      mistakes: [
+        'Running everything in one node pool with no zones — a single zone failure takes down the platform.',
+        'Never upgrading the cluster until the version is out of support and a forced upgrade breaks deprecated APIs.',
+        'Pushing deployments from the cloud into store networks (needs inbound access) instead of letting edge clusters pull.',
+        'No local buffering at the edge — every WAN outage becomes permanent data loss.',
+        'Follow-up trap: "Is K3s production-grade?" Yes — it is a CNCF-certified conformant distribution widely used at the edge; it swaps etcd for embedded SQLite by default on single nodes (embedded etcd for HA) and bundles components to stay small.',
+      ],
+      takeaway: 'Use the managed control plane in the cloud with identity, zones and upgrades handled well; at the edge, lightweight K3s managed centrally with pull-based GitOps and local buffering.',
+    },
+    {
+      id: 'reliability-cost-efficiency',
+      title: 'Reliability and Cost Efficiency Practices (DR, RPO/RTO, Autoscaling, Tagging, FinOps)',
+      level: 'advanced',
+      priority: 'good',
+      frequency: 'common',
+      summary: 'Design for failure (zones, retries, backups, tested DR with clear RPO/RTO) and for cost (tagging, budgets and alerts, right-sizing, autoscaling to zero, spot capacity for batch, storage tiers, job clusters with auto-termination) — and make both visible in pipelines.',
+      what: `**Reliability** — the system keeps doing its job when parts fail.
+- **Redundancy:** run across **availability zones** (separate data centres in one region); zone-redundant storage; at least 2–3 replicas of every service.
+- **Graceful failure:** timeouts, retries with backoff and jitter, circuit breakers, idempotent consumers, dead-letter queues for bad messages.
+- **Backups and disaster recovery (DR):**
+  - **RPO — Recovery Point Objective:** how much data you can afford to lose (e.g. 15 minutes of readings).
+  - **RTO — Recovery Time Objective:** how long you can be down (e.g. 4 hours).
+  - DR patterns from cheap to expensive: backup & restore → pilot light → warm standby → active-active multi-region.
+  - **Test** restores and failovers regularly — an untested backup is a hope, not a plan.
+- **Change safety:** small changes, canaries, automatic rollback (other topics).
+
+**Cost efficiency (FinOps)** — spend money deliberately:
+- **Visibility:** **tag** every resource (\`cost_center\`, \`environment\`, \`owner\`, \`site\`), cost dashboards per team, **budgets with alerts**.
+- **Right-sizing:** compare requests/VM sizes with actual usage; most workloads are over-provisioned.
+- **Elasticity:** autoscale down at night/weekends; scale to zero for event-driven workers (KEDA, Container Apps, Cloud Run); shut down dev environments outside office hours.
+- **Pricing models:** **spot/preemptible** VMs for fault-tolerant batch (up to large discounts, can be taken away), **reservations / savings plans / committed use discounts** for steady baseline load.
+- **Storage:** lifecycle rules move old raw sensor files from hot → cool → archive tiers; set retention for logs (log ingestion is often a surprise bill).
+- **Databricks:** use **job clusters** (or serverless) instead of always-on all-purpose clusters, **auto-termination**, **cluster policies** to cap sizes, Photon where it pays off, and monitor spend with the \`system.billing\` system tables.
+
+#### Deeper version
+- **Cost in the pipeline:** Infracost on Terraform PRs shows "+€420/month"; policy can require approval above a threshold.
+- **Unit economics:** cost per building per month, cost per million readings — better than a raw total for a growing platform.
+- **Data volume is the main cost driver for IoT:** downsample at the edge (send 1-minute averages instead of 1-second raw unless needed), compress, batch messages, choose sensible retention for raw vs aggregated data.
+- **Reliability vs cost trade-off:** multi-region active-active doubles cost; for an analytics platform, zone redundancy + backups + a documented regional DR plan (with infrastructure re-creatable from Terraform) is often the right balance. Decide per data product based on RPO/RTO.
+- **Chaos engineering:** deliberately kill pods/nodes or cut a zone in test (Azure Chaos Studio, Chaos Mesh, LitmusChaos) to prove the design.
+- **Well-Architected frameworks** (Azure, Google Cloud, AWS) organise this as pillars: reliability, security, cost optimisation, operational excellence, performance efficiency — plus sustainability, which matters for IKEA's climate goals (efficient compute and region choice also cut emissions).`,
+      why: `The JD lists "reliability and cost" next to CI/CD for a reason: an IoT data platform grows with every building connected, and costs can grow faster than value. Equally, energy and ESG reports must be trustworthy, so data loss is unacceptable. Interviewers want to hear that you design with explicit RPO/RTO targets and treat cost as an engineering metric.`,
+      analogy: `Reliability is like a store's emergency plan: two entrances (zones), a backup generator (redundancy), fire drills (DR tests). Cost efficiency is like turning off the lights in empty rooms (autoscaling), renting a van only on moving day (spot/batch), storing old receipts in the cheap basement archive (storage tiers), and labelling every expense with a department (tags).`,
+      code: [
+        {
+          title: 'Terraform: storage lifecycle tiers and a monthly budget alert',
+          lang: 'text',
+          code: `# Raw sensor files: hot for 30 days, cool until 180, archive until 3 years, then delete
+resource "azurerm_storage_management_policy" "lake" {
+  storage_account_id = azurerm_storage_account.lake.id
+  rule {
+    name    = "raw-telemetry-tiering"
+    enabled = true
+    filters {
+      blob_types   = ["blockBlob"]
+      prefix_match = ["raw/telemetry/"]
+    }
+    actions {
+      base_blob {
+        tier_to_cool_after_days_since_modification_greater_than    = 30
+        tier_to_archive_after_days_since_modification_greater_than = 180
+        delete_after_days_since_modification_greater_than          = 1095
+      }
+    }
+  }
+}
+
+resource "azurerm_consumption_budget_resource_group" "platform" {
+  name              = "budget-buildings-prod"
+  resource_group_id = "/subscriptions/\${var.subscription_id}/resourceGroups/rg-buildings-prod"
+  amount            = 15000
+  time_grain        = "Monthly"
+  time_period { start_date = "2026-01-01T00:00:00Z" }
+  notification {
+    enabled        = true
+    threshold      = 80
+    operator       = "GreaterThan"
+    threshold_type = "Forecasted"           # warn BEFORE the money is spent
+    contact_emails = ["buildings-platform@example.com"]
+  }
+}`,
+        },
+        {
+          title: 'Kubernetes: batch work on a spot node pool, protected availability for the API',
+          lang: 'yaml',
+          code: `# Backfill Job tolerates the AKS spot taint and prefers spot nodes
+apiVersion: batch/v1
+kind: Job
+metadata: { name: backfill-occupancy-2025, namespace: ingestion }
+spec:
+  backoffLimit: 6                # spot nodes can be evicted -> retries are expected
+  template:
+    spec:
+      restartPolicy: OnFailure
+      tolerations:
+        - key: kubernetes.azure.com/scalesetpriority
+          operator: Equal
+          value: spot
+          effect: NoSchedule
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - { key: kubernetes.azure.com/scalesetpriority, operator: In, values: [spot] }
+      containers:
+        - name: backfill
+          image: acrbuildings.azurecr.io/backfill:3f2a1c9
+---
+# Keep at least 2 API pods running during node upgrades/drains
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: occupancy-api, namespace: buildings }
+spec:
+  minAvailable: 2
+  selector: { matchLabels: { app: occupancy-api } }`,
+        },
+        {
+          title: 'Edge downsampling estimate (runs as-is)',
+          lang: 'python',
+          code: `# How much does sending 1-minute averages instead of 1-second raw readings save?
+SENSORS_PER_BUILDING = 2_000
+BUILDINGS = 450
+BYTES_PER_READING = 120          # JSON payload incl. ids and timestamp
+
+def monthly_gb(interval_seconds):
+    readings = SENSORS_PER_BUILDING * BUILDINGS * (30 * 24 * 3600 / interval_seconds)
+    return readings * BYTES_PER_READING / 1e9
+
+raw = monthly_gb(1)
+avg = monthly_gb(60)
+print(f"1s raw:     {raw:,.0f} GB/month")
+print(f"1min avg:   {avg:,.0f} GB/month  ({raw / avg:.0f}x less)")`,
+        },
+      ],
+      output: `The lifecycle policy automatically moves raw telemetry to cheaper tiers as it ages and deletes it after 3 years (aggregated gold tables stay). The budget sends an email when the **forecast** passes 80% of €15,000, so the team can react mid-month.
+
+The Job runs on cheap spot nodes and has a higher \`backoffLimit\` because spot nodes can be reclaimed; it must be idempotent. The PodDisruptionBudget means node upgrades drain nodes slowly enough that at least 2 API pods always serve traffic.
+
+The Python estimate prints about \`279,936 GB/month\` for 1-second raw readings versus \`4,666 GB/month\` for 1-minute averages — \`60x less\` — showing why edge aggregation (when the use case allows) is the biggest cost lever in IoT.`,
+      questions: [
+        {
+          q: 'What are RPO and RTO?',
+          a: 'RPO (Recovery Point Objective) is the maximum acceptable data loss measured in time; RTO (Recovery Time Objective) is the maximum acceptable downtime. They drive the DR design: backups every 15 minutes for a 15-minute RPO, warm standby for a 1-hour RTO, and so on.',
+        },
+        {
+          q: 'How do you reduce cloud cost without hurting reliability?',
+          a: 'Tag everything and give teams visibility and budgets, right-size from real usage, autoscale (including to zero), spot for fault-tolerant batch, reservations for steady baselines, storage lifecycle tiers and log retention, Databricks job clusters with auto-termination and policies, and show cost diffs on PRs.',
+        },
+        {
+          q: 'How do you make a service resilient to a zone failure?',
+          a: 'Spread replicas across zones (topology spread constraints), zone-redundant data stores, a zone-redundant load balancer/ingress, PodDisruptionBudgets, enough headroom to absorb losing a third of capacity, and test it.',
+        },
+        {
+          q: 'What drives cost in an IoT data platform and how do you control it?',
+          a: 'Data volume (ingestion, storage, compute over it) and always-on compute. Control it with edge aggregation/downsampling where acceptable, batching and compression, tiered retention for raw vs aggregated data, and elastic compute for processing.',
+        },
+      ],
+      spoken: `"For reliability I start with targets: RPO and RTO per data product, then design to them — zone-redundant everything, replicas spread across zones, idempotent consumers with retries and dead-letter queues, backups that we actually test restoring, and infrastructure re-creatable from Terraform for regional DR. For cost, tagging and forecast-based budget alerts give visibility; then right-sizing, autoscaling to zero, spot nodes for batch, storage lifecycle tiers, Databricks job clusters with auto-termination, and Infracost on PRs. In IoT the biggest lever is data volume, so aggregating at the edge where the use case allows."`,
+      mistakes: [
+        'Having backups but never testing a restore.',
+        'Multi-region active-active "because it is best practice" without RPO/RTO requirements — double cost for no business need.',
+        'All-purpose Databricks clusters left running overnight and all weekend.',
+        'Running stateful or non-idempotent work on spot nodes.',
+        'Follow-up trap: "Who owns cloud cost?" FinOps says everyone: engineering teams see and own their spend with tags and dashboards, finance and a central team set budgets and buy commitments.',
+      ],
+      takeaway: 'Set RPO/RTO and design (and test) to them; make cost visible with tags and budgets, then right-size, autoscale, use spot and storage tiers, and cut data volume at the source.',
     },
     // @@NEXT@@
   ],
