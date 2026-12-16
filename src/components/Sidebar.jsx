@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { stacks } from '../data/index.js';
+import { stacksBySection } from '../data/index.js';
 import { useStudy } from '../context/StudyContext.jsx';
 import ProgressBar from './ProgressBar.jsx';
 import { LEVEL_DOT } from './Badges.jsx';
@@ -20,6 +20,8 @@ export default function Sidebar({ onNavigate }) {
   const activeStack = pathname.startsWith('/stack/') ? pathname.split('/')[2] : null;
   const activeTopic = pathname.startsWith('/stack/') ? pathname.split('/')[3] : null;
   const [open, setOpen] = useState(() => (activeStack ? { [activeStack]: true } : {}));
+  // Sections start open; the one you are in can't be folded away from under you.
+  const [folded, setFolded] = useState({});
 
   // Auto-expand the stack you navigate into.
   useEffect(() => {
@@ -73,9 +75,37 @@ export default function Sidebar({ onNavigate }) {
       </div>
 
       <div className="thin-scroll flex-1 overflow-y-auto p-3">
-        <div className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Stacks</div>
+        {stacksBySection.map((sec) => {
+          const isFolded = !!folded[sec.id] && !sec.stacks.some((s) => s.id === activeStack);
+          const total = sec.stacks.reduce((n, s) => n + s.topics.length, 0);
+          const done = sec.stacks.reduce((n, s) => n + s.topics.filter((t) => learned[t.key]).length, 0);
+          return (
+            <section key={sec.id} className="mb-4">
+              <button
+                type="button"
+                onClick={() => setFolded((f) => ({ ...f, [sec.id]: !f[sec.id] }))}
+                aria-expanded={!isFolded}
+                className="mb-1.5 flex w-full items-center gap-2 px-3 text-left"
+              >
+                <span className={`inline-block text-[9px] text-slate-400 transition-transform ${isFolded ? '' : 'rotate-90'}`}>▶</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    {sec.title}
+                  </span>
+                  {sec.subtitle && <span className="block truncate text-[11px] text-slate-400">{sec.subtitle}</span>}
+                </span>
+                <span className="shrink-0 text-[11px] tabular-nums text-slate-400">
+                  {done}/{total}
+                </span>
+              </button>
+              {!isFolded && sec.startHere && (
+                <NavLink to={sec.startHere} className={navCls} onClick={onNavigate}>
+                  🎯 Start here: JD → topics map
+                </NavLink>
+              )}
+              {!isFolded && (
         <ul className="space-y-0.5">
-          {stacks.map((s) => {
+          {sec.stacks.map((s) => {
             const done = s.topics.filter((t) => learned[t.key]).length;
             const isOpen = !!open[s.id];
             const isActive = activeStack === s.id;
@@ -163,6 +193,10 @@ export default function Sidebar({ onNavigate }) {
             );
           })}
         </ul>
+              )}
+            </section>
+          );
+        })}
       </div>
     </nav>
   );

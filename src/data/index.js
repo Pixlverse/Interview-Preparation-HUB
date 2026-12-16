@@ -13,7 +13,36 @@ const problemsByStack = Object.fromEntries(
     .map((p) => [p.stackId, p.problems])
 );
 
+// Sidebar groups. A stack joins a section with `section: '<id>'`; stacks without one are in 'core'.
+// Sections appear in this order, and each keeps STACK_ORDER inside it.
+export const SECTIONS = [
+  {
+    id: 'ikea',
+    title: 'IKEA · Cloud, Data & IoT',
+    subtitle: 'System Engineer, JD 363793',
+    startHere: '/jd/ikea',
+  },
+  { id: 'core', title: 'Stacks' },
+];
+const sectionRank = (s) => {
+  const i = SECTIONS.findIndex((x) => x.id === (s.section || 'core'));
+  return i === -1 ? 99 : i;
+};
+
 export const STACK_ORDER = [
+  // IKEA section, in study order
+  'ikea-role',
+  'ikea-company',
+  'python',
+  'data-engineering',
+  'spark',
+  'databricks',
+  'streaming',
+  'iot',
+  'cloud-architecture',
+  'devops-iac',
+  'analytics-ml',
+  // Core MERN stacks
   'javascript',
   'typescript',
   'html-css',
@@ -72,6 +101,7 @@ const loaded = Object.entries(modules)
   .filter((s) => s && s.id && Array.isArray(s.topics));
 
 loaded.sort((a, b) => {
+  if (sectionRank(a) !== sectionRank(b)) return sectionRank(a) - sectionRank(b);
   const ia = STACK_ORDER.indexOf(a.id);
   const ib = STACK_ORDER.indexOf(b.id);
   return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
@@ -89,6 +119,11 @@ export const stacks = loaded.map((s) => ({
     .sort((a, b) => DIFFICULTIES.indexOf(a.difficulty) - DIFFICULTIES.indexOf(b.difficulty))
     .map((p) => ({ ...p, stackId: s.id, key: `${s.id}/p/${p.id}` })),
 }));
+
+export const stacksBySection = SECTIONS.map((sec) => ({
+  ...sec,
+  stacks: stacks.filter((s) => (s.section || 'core') === sec.id),
+})).filter((sec) => sec.stacks.length);
 
 export const allProblems = stacks.flatMap((s) => s.problems);
 

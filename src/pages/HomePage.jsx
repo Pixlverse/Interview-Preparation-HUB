@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { allProblems, allTopics, stacks, PRIORITY_LABEL } from '../data/index.js';
+import { allProblems, allTopics, stacksBySection, PRIORITY_LABEL } from '../data/index.js';
 import { useStudy } from '../context/StudyContext.jsx';
 import ProgressBar from '../components/ProgressBar.jsx';
 
@@ -74,9 +74,21 @@ export default function HomePage() {
         </Link>
       )}
 
-      <h2 className="mt-10 mb-3 text-lg font-bold">All stacks</h2>
+      {stacksBySection.map((sec) => (
+        <section key={sec.id}>
+      <div className="mt-10 mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-lg font-bold">
+          {sec.title}
+          {sec.subtitle && <span className="ml-2 text-sm font-normal text-slate-500 dark:text-slate-400">{sec.subtitle}</span>}
+        </h2>
+        {sec.startHere && (
+          <Link to={sec.startHere} className="text-sm font-medium text-indigo-600 hover:underline dark:text-indigo-400">
+            🎯 Start here: JD → topics map
+          </Link>
+        )}
+      </div>
       <div className="grid gap-3 sm:grid-cols-2">
-        {stacks.map((s) => {
+        {sec.stacks.map((s) => {
           const d = s.topics.filter((t) => learned[t.key]).length;
           return (
             <Link
@@ -96,6 +108,8 @@ export default function HomePage() {
           );
         })}
       </div>
+        </section>
+      ))}
 
       {done > 0 && (
         <div className="mt-10 text-center">

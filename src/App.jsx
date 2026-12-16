@@ -13,6 +13,7 @@ import ScenariosPage from './pages/ScenariosPage.jsx';
 import RapidFirePage from './pages/RapidFirePage.jsx';
 import SearchPage from './pages/SearchPage.jsx';
 import ProblemsPage from './pages/ProblemsPage.jsx';
+import JdMapPage from './pages/JdMapPage.jsx';
 import NotFound from './pages/NotFound.jsx';
 
 export default function App() {
@@ -98,6 +99,7 @@ export default function App() {
               <Route path="/revise" element={<QuickRevisePage />} />
               <Route path="/rapid-fire" element={<RapidFirePage />} />
               <Route path="/search" element={<SearchPage />} />
+              <Route path="/jd/:jdId" element={<JdMapPage />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </div>
