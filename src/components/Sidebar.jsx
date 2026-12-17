@@ -43,6 +43,9 @@ export default function Sidebar({ onNavigate }) {
         <NavLink to="/" end className={navCls} onClick={onNavigate}>
           🏠 Dashboard
         </NavLink>
+        <NavLink to="/ikea" className={navCls} onClick={onNavigate}>
+          🟦 IKEA Prep
+        </NavLink>
         <NavLink to="/revise-mern" className={navCls} onClick={onNavigate}>
           📝 Revise MERN
           <span className="ml-auto rounded-full bg-indigo-100 px-1.5 text-xs text-indigo-700 dark:bg-indigo-900/50 dark:text-indigo-300">
@@ -100,7 +103,7 @@ export default function Sidebar({ onNavigate }) {
               </button>
               {!isFolded && sec.startHere && (
                 <NavLink to={sec.startHere} className={navCls} onClick={onNavigate}>
-                  🎯 Start here: JD → topics map
+                  🟦 Start here: IKEA interview prep
                 </NavLink>
               )}
               {!isFolded && (

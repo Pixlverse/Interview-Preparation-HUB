@@ -83,7 +83,7 @@ export default function HomePage() {
         </h2>
         {sec.startHere && (
           <Link to={sec.startHere} className="text-sm font-medium text-indigo-600 hover:underline dark:text-indigo-400">
-            🎯 Start here: JD → topics map
+            🟦 Start here: IKEA interview prep
           </Link>
         )}
       </div>

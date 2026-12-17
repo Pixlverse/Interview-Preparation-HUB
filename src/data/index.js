@@ -20,7 +20,7 @@ export const SECTIONS = [
     id: 'ikea',
     title: 'IKEA · Cloud, Data & IoT',
     subtitle: 'System Engineer, JD 363793',
-    startHere: '/jd/ikea',
+    startHere: '/ikea',
   },
   { id: 'core', title: 'Stacks' },
 ];

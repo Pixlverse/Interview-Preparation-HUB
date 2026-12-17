@@ -2625,9 +2625,7 @@ VACUUM prod_workplace.silver.badge_events;  -- removes unreferenced files older 
       ],
       output: `The Python replaces badge IDs with an **HMAC token** (a keyed hash — without the key you can't reverse or recompute it), then builds a gold table of **unique people per floor per 15 minutes**, showing \`<3\` for very small counts so a single person can't be identified:
 
-\`\`\`text
-B1-F3 09:00 2
-\`\`\` would become \`<3\`; the output is \`B1-F3 09:00 <3\` and \`B1-F5 09:00 <3\` for this tiny sample — with real data most floors show real counts.
+A raw count such as \`B1-F3 09:00 2\` would become \`<3\`; the output is \`B1-F3 09:00 <3\` and \`B1-F5 09:00 <3\` for this tiny sample — with real data most floors show real counts.
 
 The SQL tags the PII column, applies a **column mask** so only an approved group sees tokens, and shows the erasure flow: \`DELETE\` + \`VACUUM\` (time travel keeps old files until vacuumed, so a delete alone is not erasure).`,
       questions: [
